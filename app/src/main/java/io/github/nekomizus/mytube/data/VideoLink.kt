@@ -1,0 +1,39 @@
+package io.github.nekomizus.mytube.data
+
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+private val youtubeId = Regex("[A-Za-z0-9_-]{11}")
+private val nicoId = Regex("(?:[a-z]{2})?[0-9]{1,18}")
+
+/** Extract a catalog ID locally. Never request a pasted URL or forward its tracking parameters. */
+fun Instance.videoId(link: String): String? {
+    val url = link.toHttpUrlOrNull() ?: return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty() || '\\' in link) return null
+    val path = url.encodedPath.trimEnd('/')
+    fun youtube(value: String?) = value?.takeIf(youtubeId::matches)
+    fun nico(value: String?) = value?.takeIf(nicoId::matches)?.let { "nv:$it" }
+    return when {
+        url.scheme == root.scheme && url.host == root.host && url.port == root.port &&
+            path.startsWith(root.encodedPath) -> {
+            val route = path.removePrefix(root.encodedPath)
+            when {
+                route == "watch" -> {
+                    val id = url.queryParameter("v")
+                    nico(url.queryParameter("nv")) ?: youtube(id) ?: nico(id?.removePrefix("nv:"))
+                }
+                route.startsWith("shorts/") -> youtube(route.removePrefix("shorts/"))
+                else -> null
+            }
+        }
+        url.host == "youtu.be" -> youtube(path.removePrefix("/"))
+        url.host in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com") -> when {
+            path == "/watch" -> youtube(url.queryParameter("v"))
+            path.substringBeforeLast('/') in setOf("/shorts", "/live", "/embed") -> youtube(path.substringAfterLast('/'))
+            else -> null
+        }
+        url.host == "nico.ms" -> nico(path.removePrefix("/"))
+        url.host in setOf("nicovideo.jp", "www.nicovideo.jp", "sp.nicovideo.jp") &&
+            path.startsWith("/watch/") -> nico(path.removePrefix("/watch/"))
+        else -> null
+    }
+}

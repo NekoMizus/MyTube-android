@@ -1,0 +1,9 @@
+<resources>
+    <color name="launcher_background">#171715</color>
+    <color name="window_background">#FFFEFB</color>
+    <style name="Theme.MyTube" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorAccent">#A27C00</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

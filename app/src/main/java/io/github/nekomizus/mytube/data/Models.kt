@@ -1,0 +1,68 @@
+package io.github.nekomizus.mytube.data
+
+data class Server(val instance: Instance, val version: String, val signup: String, val providers: List<String>)
+data class Viewer(val id: Long, val username: String, val scopes: Set<String>) {
+    val fullSession get() = "session" in scopes
+    val canWatch get() = "library:read" in scopes
+    val canSearch get() = "search:remote" in scopes
+    val canDownload get() = "downloads:write" in scopes
+    val canComment get() = "comments:read" in scopes
+    val canEditPlaylists get() = "playlists:write" in scopes
+}
+
+data class Page<T>(val items: List<T>, val next: Int? = null, val playlist: Playlist? = null)
+
+data class Channel(
+    val id: String?,
+    val name: String,
+    val handle: String? = null,
+    val avatar: String? = null,
+    val verified: Boolean = false,
+    val banner: String? = null,
+    val description: String? = null,
+    val followers: Long? = null,
+)
+
+data class Video(
+    val id: String,
+    val title: String,
+    val channel: Channel,
+    val downloaded: Boolean,
+    val thumbnail: String? = null,
+    val duration: Double? = null,
+    val views: Long? = null,
+    val uploadDate: String? = null,
+    val short: Boolean = false,
+    val entryId: Long? = null,
+    val description: String? = null,
+    val chapters: List<Chapter> = emptyList(),
+)
+
+data class Playlist(
+    val id: String,
+    val title: String,
+    val creator: String? = null,
+    val cover: String? = null,
+    val total: Int = 0,
+    val editable: Boolean = false,
+    val description: String? = null,
+)
+
+data class Chapter(val title: String, val startMs: Long)
+data class Source(val url: String, val height: Int?)
+data class Track(val url: String, val language: String, val dub: Boolean = false)
+data class Playback(val sources: List<Source>, val captions: List<Track>, val audio: List<Track>)
+data class Comment(val author: String, val avatar: String?, val text: String, val likes: Long, val reply: Boolean)
+
+data class Job(
+    val id: Long,
+    val kind: String,
+    val target: String,
+    val state: String,
+    val error: String?,
+    val ready: Boolean,
+    val retrySeconds: Long,
+)
+data class Download(val jobId: Long?, val retrySeconds: Long)
+
+enum class Filter { ALL, DOWNLOADED, SHORTS, YOUTUBE, NICO }

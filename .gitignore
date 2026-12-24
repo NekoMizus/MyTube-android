@@ -33,3 +33,13 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Private workspaces and signing configuration
+.ai/
+.gradle-home/
+keystore.properties
+*.p12
+.env
+.env.*
+docs/_build/
+__pycache__/

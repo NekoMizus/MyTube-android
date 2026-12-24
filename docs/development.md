@@ -1,0 +1,58 @@
+# Development
+
+Use JDK 17, Android SDK Platform 36, Build Tools 35.0.0 and Platform Tools.
+The Gradle wrapper pins the build tool version. Set `ANDROID_HOME` or
+configure the SDK through Android Studio. Android 6.0 (API 23) is the
+minimum runtime. The [setup guide](https://github.com/NekoMizus/MyTube-android#setup)
+includes the build and install commands.
+
+## Code layout
+
+All application code lives under `app/src/main/java/io/github/nekomizus/mytube`.
+
+| Location | Responsibility |
+| --- | --- |
+| `MainActivity.kt`, `SessionModel.kt` | Start the app, verify the server and manage sign-in, recovery and sign-out. |
+| `data/` | Normalize addresses, call the API with OkHttp, parse responses and store device data. |
+| `ui/` | Render Compose screens, handle navigation and retain loaded pages while browsing. |
+| `player/` | Request playback links, track download jobs and manage the Media3 player. |
+| `app/src/main/res/` | Supply icons, themes, user-facing strings and backup exclusions. |
+
+The [server API reference](https://github.com/NekoMizus/MyTube/blob/main/docs/api.md)
+defines routes, permissions and response fields. Keep bearer credentials
+on API requests. Use signed URLs for player and image requests.
+
+## Verify changes
+
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug
+./gradlew :app:connectedDebugAndroidTest
+./gradlew :app:assembleRelease :app:lintRelease
+```
+
+The JVM tests use JUnit, MockWebServer and Robolectric. The connected tests
+use an English-language emulator with a signed-out debug install. They
+serve test responses on device loopback, exercise Android Keystore and
+verify custom ports, token handling, sign-out and session expiry.
+
+For a playback check, [connect](connecting.md) to a test instance with a
+downloaded video. Seek, change quality, rotate the device, toggle
+fullscreen and reopen the video. Verify that position and captions work
+with the streams your server provides.
+
+The debug application ID ends in `.debug`. The release build uses
+`io.github.nekomizus.mytube`, shrinks code and resources, and produces an
+unsigned APK. Sign distribution builds with your own private key outside
+the repository.
+
+## Build the manual
+
+Use a Python 3.12 virtual environment and run these commands at the
+project root.
+
+```sh
+python -m pip install -r docs/requirements.txt
+python -m sphinx -n -W -b html docs docs/_build/html
+```
+
+Open `docs/_build/html/index.html` to preview the result.
