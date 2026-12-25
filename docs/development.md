@@ -3,7 +3,7 @@
 Use JDK 17, Android SDK Platform 36, Build Tools 35.0.0 and Platform Tools.
 The Gradle wrapper pins the build tool version. Set `ANDROID_HOME` or
 configure the SDK through Android Studio. Android 6.0 (API 23) is the
-minimum runtime. The [setup guide](https://github.com/NekoMizus/MyTube-android#setup)
+minimum runtime. The [build guide](https://github.com/NekoMizus/MyTube-android#build-from-source)
 includes the build and install commands.
 
 ## Code layout

@@ -30,9 +30,17 @@ does not follow redirects.
 
 The [MyTube launcher](https://github.com/NekoMizus/MyTube/blob/main/docs/deployment.md)
 starts the API on port 5001 and the optional website on port 5000. Both
-accept `/api/v1` requests. Leave the development servers on the host and
-use an HTTPS reverse proxy for network access. Forward the API path, the
-`Authorization` header and byte range requests for seeking.
+accept `/api/v1` requests and listen on the host computer by default.
+
+On a trusted home network, create the first administrator locally, then
+restart the server with `./start.sh --lan` or `./start.sh --lan --api-only`.
+Connect the phone to the same network and enter the computer’s LAN IP.
+Leave **Port** blank for the default API port. See
+[LAN access](https://github.com/NekoMizus/MyTube/blob/main/docs/deployment.md#lan-access)
+for an example and firewall guidance.
+
+For remote access, use an HTTPS reverse proxy. Forward the API path,
+the `Authorization` header and byte range requests for seeking.
 
 On a phone, `localhost` points to the phone. For local development with the
 server running on your computer, choose one of these options.
