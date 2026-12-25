@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -19,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,9 +39,7 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
     val browser = LocalBrowser.current
     val viewer = browser.viewer
     val server = browser.session.server
-    val activity = browser.activity
     var exit by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var clearing by rememberSaveable { mutableStateOf(false) }
     Column {
         Header(stringResource(R.string.you), search = viewer.canWatch)
         LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
@@ -66,6 +62,7 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
                 }
                 if (!viewer.canWatch) Box(Modifier.padding(16.dp)) { Notice(stringResource(R.string.error_watch)) }
             }
+            item { Option(R.string.settings, Icons.Outlined.Settings) { browser.open("settings") } }
             if (viewer.canWatch) {
                 items(Collection.entries) { collection ->
                     Option(collection.label, collection.icon) { browser.open("collection/${collection.name}") }
@@ -73,33 +70,13 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
                 if (viewer.canDownload) item {
                     Option(R.string.queue_title, Icons.Outlined.FileDownload) { browser.open("downloads") }
                 }
-                item {
-                    HorizontalDivider(Modifier.padding(16.dp))
-                    Text(stringResource(R.string.on_this_device), Modifier.padding(horizontal = 16.dp),
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.local_activity), Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.pause_history)) },
-                        leadingContent = { Icon(Icons.Outlined.PauseCircleOutline, null) },
-                        trailingContent = { Switch(activity.paused, null) },
-                        modifier = Modifier.toggleable(activity.paused, role = Role.Switch, onValueChange = activity::setHistoryPaused),
-                    )
-                    if (activity.history.isNotEmpty()) {
-                        Option(R.string.clear_history, Icons.Outlined.DeleteOutline) { clearing = true }
-                    }
-                    HorizontalDivider(Modifier.padding(16.dp))
-                }
+                item { HorizontalDivider(Modifier.padding(16.dp)) }
             }
             item {
                 Option(R.string.edit_instance, Icons.Outlined.Dns) { exit = true }
                 Option(R.string.sign_out, Icons.AutoMirrored.Rounded.Logout) { exit = false }
             }
         }
-    }
-    if (clearing) Confirm(R.string.clear_history, R.string.clear_history_prompt, R.string.clear, { clearing = false }) {
-        activity.clearHistory()
-        clearing = false
     }
     exit?.let { change ->
         val title = if (change) R.string.edit_instance else R.string.sign_out

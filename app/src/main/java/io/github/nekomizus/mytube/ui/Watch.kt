@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -45,17 +46,41 @@ import io.github.nekomizus.mytube.player.rememberPlayer
 import java.util.Locale
 
 @Composable
-fun WatchScreen(id: String, list: String?, position: Int) {
+fun WatchScreen(id: String, list: String?, position: Int, tabs: Boolean) = VideoScope {
+    WatchContent(id, list, position, tabs)
+}
+
+@Composable
+private fun WatchContent(id: String, list: String?, position: Int, tabs: Boolean) {
     val browser = LocalBrowser.current
     val model = viewModel<WatchModel> { WatchModel(browser.api, id, browser.preview(id), list, position) }
     val video = model.video
     var full by rememberSaveable { mutableStateOf(false) }
     val detailsState = rememberSaveableStateHolder()
     val player = rememberPlayer(model, browser.activity) {
-        model.next?.takeIf { it.downloaded }?.let { browser.watch(it, list, position + 1, replace = true) }
+        if (browser.preferences.autoplay) model.next?.takeIf { it.downloaded }?.let {
+            val minimized = browser.mini
+            browser.watch(it, list, position + 1)
+            browser.mini = minimized
+        }
     }
-    BackHandler(full) { full = false }
+    fun leave() {
+        if (player == null || model.playbackFailed) browser.playing = null else browser.minimize()
+    }
     val activity = LocalActivity.current
+    val floating = (activity as? io.github.nekomizus.mytube.MainActivity)?.floating == true
+    if (floating && player != null) {
+        PlayerSurface(player, false, true, Modifier.fillMaxSize().background(Color.Black), false, {}, {})
+        return
+    }
+    if (browser.mini && player != null && model.error == null && !model.playbackFailed) {
+        MiniPlayer(player, video?.title.orEmpty(), tabs)
+        return
+    }
+    LaunchedEffect(model.error, model.playbackFailed) {
+        if (model.error != null || model.playbackFailed) browser.mini = false
+    }
+    BackHandler { if (full) full = false else leave() }
     val window = activity?.window
     val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
     var rotate by rememberSaveable { mutableStateOf(false) }
@@ -86,8 +111,12 @@ fun WatchScreen(id: String, list: String?, position: Int) {
         }
     }
 
-    BoxWithConstraints(if (full) Modifier.fillMaxSize().background(Color.Black)
-        else Modifier.fillMaxSize().safeDrawingPadding()) {
+    // Give empty areas a hit target so taps never reach the library underneath.
+    val overlay = Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope {
+        while (true) awaitPointerEvent()
+    } }
+    BoxWithConstraints(if (full) overlay.background(Color.Black)
+        else overlay.background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
         val wide = maxWidth > maxHeight || maxWidth >= 760.dp
         val playing = when {
             full -> Modifier.fillMaxSize()
@@ -116,10 +145,16 @@ fun WatchScreen(id: String, list: String?, position: Int) {
                     }
                     video != null -> Artwork(video.thumbnail, Modifier.fillMaxSize())
                 }
+                if (controlsVisible && player != null) Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    FloatingButton(player)
+                    if (!full) Surface(color = Color.Black.copy(.52f), contentColor = Color.White, shape = CircleShape) {
+                        IconButton({ browser.playing = null }) { Icon(Icons.Rounded.Close, "Close video") }
+                    }
+                }
                 if (!full && (controlsVisible || player == null || model.error != null || model.playbackFailed)) Box(
                     Modifier.align(Alignment.TopStart).padding(6.dp).background(Color.Black.copy(.52f), CircleShape),
                 ) {
-                    BackButton(browser::back)
+                    BackButton(::leave)
                 }
             }
         }
@@ -128,7 +163,7 @@ fun WatchScreen(id: String, list: String?, position: Int) {
                 else Modifier.fillMaxSize().padding(top = maxWidth * 9f / 16f)
             detailsState.SaveableStateProvider("details") {
                 WatchDetails(model, video, player, details) { next ->
-                    browser.watch(next, list, position + 1, replace = true)
+                    browser.watch(next, list, position + 1)
                 }
             }
         }
@@ -149,7 +184,15 @@ private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modif
     if (viewer.canComment) tabs[R.string.comments] = R.string.comments
     if (video.chapters.isNotEmpty()) tabs[R.string.chapters] = R.string.chapters
     val comments = if (tab == R.string.comments) pager(id, "comments") { api.comments(id, it) } else null
-    val related = if (tab == R.string.up_next && video.downloaded) pager(id, "related") { api.related(id, it) } else null
+    val related = if (tab == R.string.up_next && video.downloaded) pager(id to browser.catalogVersion, "related") {
+        if (!viewer.fullSession) api.related(id, it) else {
+            val snapshot = api.snapshot("watch", id)
+            val signals = browser.activity.signals()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                Page(rank(snapshot.items, snapshot.settings.getJSONObject("weights"), signals, snapshot.current).map { it.video })
+            }
+        }
+    } else null
 
     LazyColumn(modifier, state = state, contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
@@ -182,6 +225,9 @@ private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modif
                     } else Text(stringResource(R.string.no_download_access))
                 }
                 if (video.downloaded) Actions(model, id) { adding = true }
+                else WatchAction(Icons.Outlined.WatchLater, stringResource(
+                    if (id in browser.activity.saved) R.string.remove_later else R.string.save_later
+                )) { browser.activity.toggleSaved(id, video) }
                 video.description?.let { Description(it) }
             }
         }
@@ -197,11 +243,12 @@ private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modif
             Choices(tabs, tab) { tab = it }
         }
         if (video.downloaded && comments != null) {
+            item { PrivateComments(id) }
             items(comments.items) { CommentRow(it) }
             item { PageEnd(comments) { EmptyState(Icons.AutoMirrored.Outlined.Comment, stringResource(R.string.no_comments)) } }
         }
         if (related != null) {
-            items(related.items.filterNot { it.id == model.next?.id }) { item ->
+            items(related.items.filterNot { it.id == model.next?.id || it.id in browser.hidden }) { item ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     VideoCard(item, compact = true) { browser.watch(item) }
                 }
@@ -228,6 +275,9 @@ private fun Actions(model: WatchModel, id: String, add: () -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WatchAction(if (liked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
             stringResource(if (liked) R.string.liked_action else R.string.like)) { history.toggleLike(id) }
+        val disliked = id in history.disliked
+        WatchAction(if (disliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
+            if (disliked) "Disliked" else "Dislike") { history.toggleDislike(id) }
         WatchAction(if (saved) Icons.Rounded.WatchLater else Icons.Outlined.WatchLater,
             stringResource(if (saved) R.string.saved else R.string.watch_later)) { history.toggleSaved(id) }
         if (browser.viewer.canEditPlaylists) {
@@ -276,7 +326,7 @@ private fun TrackMenu(icon: ImageVector, title: Int, labels: List<String>, index
 }
 
 @Composable
-private fun CommentRow(comment: Comment) {
+fun CommentRow(comment: Comment) {
     val author = comment.author.ifBlank { stringResource(R.string.anonymous) }
     Row(Modifier.padding(start = if (comment.reply) 52.dp else 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {

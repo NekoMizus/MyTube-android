@@ -15,7 +15,7 @@ All application code lives under `app/src/main/java/io/github/nekomizus/mytube`.
 | `MainActivity.kt`, `SessionModel.kt` | Start the app, verify the server and manage sign-in, recovery and sign-out. |
 | `data/` | Normalize addresses, call the API with OkHttp, parse responses and store device data. |
 | `ui/` | Render Compose screens, handle navigation and retain loaded pages while browsing. |
-| `player/` | Request playback links, track download jobs and manage the Media3 player. |
+| `player/` | Request playback links, track download jobs and manage the Media3 service and player. |
 | `app/src/main/res/` | Supply icons, themes, user-facing strings and backup exclusions. |
 
 The [server API reference](https://github.com/NekoMizus/MyTube/blob/main/docs/api.md)
@@ -44,6 +44,14 @@ The debug application ID ends in `.debug`. The release build uses
 `io.github.nekomizus.mytube`, shrinks code and resources, and produces an
 unsigned APK. Sign distribution builds with your own private key outside
 the repository.
+
+For a multi-device check, connect a test browser and phone to the same
+account. Enable sync separately and confirm changes travel in both
+directions. Disconnect the phone and check its original activity. Test
+the channel bell, inbox, Home blocks and Shorts with a populated library.
+While playing a video, test Back, expanding and closing the miniplayer,
+picture in picture, and locking the phone with background audio both off
+and on. Check that signing out stops playback.
 
 ## Build the manual
 

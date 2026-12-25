@@ -1,6 +1,12 @@
 package io.github.nekomizus.mytube
 
 import android.os.Bundle
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Rational
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,11 +21,29 @@ import io.github.nekomizus.mytube.ui.MyTubeTheme
 import io.github.nekomizus.mytube.ui.LibraryApp
 
 class MainActivity : ComponentActivity() {
+    var floating by mutableStateOf(false)
+        private set
+
+    val canFloat get() = Build.VERSION.SDK_INT >= 26 &&
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    fun floatVideo(width: Int, height: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 26 || !canFloat) return false
+        val aspect = if (width > 0 && height > 0) width.toDouble() / height else 16.0 / 9
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((aspect.coerceIn(0.43, 2.38) * 1000).toInt(), 1000)).build()
+        return try { enterPictureInPictureMode(params) } catch (_: IllegalStateException) { false }
+    }
+
     private val session by viewModels<SessionModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 26) {
+            floating = isInPictureInPictureMode
+            addOnPictureInPictureModeChangedListener { floating = it.isInPictureInPictureMode }
+        }
         setContent {
             MyTubeTheme {
                 Surface(Modifier.fillMaxSize()) {

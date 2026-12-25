@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.*
@@ -31,7 +32,7 @@ import io.github.nekomizus.mytube.data.network
 import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
-private fun media(context: Context, links: Playback, quality: Int, dub: Int): MediaSource {
+private fun media(context: Context, metadata: MediaMetadata, links: Playback, quality: Int, dub: Int): MediaSource {
     val factory = DefaultMediaSourceFactory(OkHttpDataSource.Factory(network))
     val subtitles = links.captions.map { track ->
         MediaItem.SubtitleConfiguration.Builder(track.url.toUri())
@@ -39,7 +40,7 @@ private fun media(context: Context, links: Playback, quality: Int, dub: Int): Me
             .setLabel(if (track.dub) context.getString(R.string.dub, track.language) else track.language)
             .build()
     }
-    val video = MediaItem.Builder().setUri(links.sources[quality].url).setSubtitleConfigurations(subtitles).build()
+    val video = MediaItem.Builder().setMediaMetadata(metadata).setUri(links.sources[quality].url).setSubtitleConfigurations(subtitles).build()
     val original = factory.createMediaSource(video)
     val audio = links.audio.getOrNull(dub) ?: return original
     return MergingMediaSource(
@@ -49,9 +50,11 @@ private fun media(context: Context, links: Playback, quality: Int, dub: Int): Me
     )
 }
 
-private fun newPlayer(context: Context) = ExoPlayer.Builder(context)
+@OptIn(UnstableApi::class)
+internal fun newPlayer(context: Context) = ExoPlayer.Builder(context)
     .setAudioAttributes(AudioAttributes.DEFAULT, true)
     .setHandleAudioBecomingNoisy(true)
+    .setWakeMode(C.WAKE_MODE_LOCAL)
     .setSeekBackIncrementMs(10_000)
     .setSeekForwardIncrementMs(10_000)
     .build()
@@ -68,18 +71,33 @@ private fun Player.savePosition(model: WatchModel, history: ActivityStore, id: S
 @OptIn(UnstableApi::class)
 fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Unit): ExoPlayer? {
     val context = LocalContext.current.applicationContext
-    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val background = io.github.nekomizus.mytube.ui.LocalBrowser.current.preferences.background
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateAsState()
     val id = model.video?.id ?: return null
     val links = model.playback ?: return null
-    if (links.sources.isEmpty() || !state.isAtLeast(Lifecycle.State.STARTED)) return null
+    if (links.sources.isEmpty()) return null
 
     val ended by rememberUpdatedState(onEnded)
-    val player = remember(id) { newPlayer(context) }
+    val player = servicePlayer(context) { model.playerError(false) } ?: return null
+    val started = state.isAtLeast(Lifecycle.State.STARTED)
+    DisposableEffect(lifecycle, player, background) {
+        // Compose frame dispatch can stop before a state-driven pause runs.
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && !background) player.pause()
+        }
+        lifecycle.addObserver(observer)
+        if (!started && !background) player.pause()
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
-                    history.played(id)
+                    if (!model.recorded) {
+                        history.played(id)
+                        model.recorded = true
+                    }
                     model.playing()
                 } else {
                     player.savePosition(model, history, id)
@@ -104,14 +122,18 @@ fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Uni
         onDispose {
             player.savePosition(model, history, id)
             player.removeListener(listener)
-            player.release()
+            player.stop()
+            player.clearMediaItems()
+            player.repeatMode = Player.REPEAT_MODE_OFF
+            player.playbackParameters = PlaybackParameters.DEFAULT
         }
     }
     LaunchedEffect(player, model.revision, model.quality, model.dub) {
         player.savePosition(model, history, id)
         val resume = model.resumeMs ?: history.position(id)
-        player.setMediaSource(media(context, links, model.quality, model.dub), resume)
-        player.playWhenReady = model.playWhenReady
+        val metadata = MediaMetadata.Builder().setTitle(model.video?.title).setArtist(model.video?.channel?.name).build()
+        player.setMediaSource(media(context, metadata, links, model.quality, model.dub), resume)
+        player.playWhenReady = model.playWhenReady && (started || background)
         player.prepare()
     }
     LaunchedEffect(player) {
@@ -126,7 +148,7 @@ fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Uni
 @Composable
 @OptIn(UnstableApi::class)
 fun PlayerSurface(
-    player: ExoPlayer, captions: Boolean, full: Boolean, modifier: Modifier,
+    player: ExoPlayer, captions: Boolean, full: Boolean, modifier: Modifier, interactive: Boolean = true,
     controls: (Boolean) -> Unit, fullscreen: (Boolean) -> Unit,
 ) {
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
@@ -158,6 +180,7 @@ fun PlayerSurface(
         update = {
             it.player = player
             it.keepScreenOn = playing
+            it.useController = interactive
             it.setShowSubtitleButton(captions)
             it.setFullscreenButtonState(full)
         },

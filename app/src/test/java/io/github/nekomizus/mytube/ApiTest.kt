@@ -23,6 +23,28 @@ class ApiTest {
         server.enqueue(MockResponse().setResponseCode(status).setBody(text).setHeader("Content-Type", "application/json"))
     }
 
+    @Test fun alertInboxAcknowledgesOnlyOnOpenAndBellUsesChannelId() = runBlocking {
+        val alerts = io.github.nekomizus.mytube.ui.Alerts(api)
+        enqueue("""{"channels":["abc"],"unread":2}""")
+        alerts.refresh()
+        assertEquals(2, alerts.unread)
+        assertEquals(setOf("abc"), alerts.bells)
+        assertEquals("/tube/api/v1/notifications", server.takeRequest().path)
+        enqueue("""{"channels":["abc"],"unread":0,"videos":[{"id":"nv:sm9","title":"Demo","local":true}]}""")
+        assertTrue(alerts.inbox().items.single().downloaded)
+        assertEquals(0, alerts.unread)
+        val read = server.takeRequest()
+        assertEquals("POST", read.method)
+        assertEquals("/tube/api/v1/notifications/read", read.path)
+        enqueue("""{"channels":[],"unread":0}""")
+        alerts.toggle("abc", false)
+        val bell = server.takeRequest()
+        assertEquals("PUT", bell.method)
+        assertEquals("/tube/api/v1/channels/abc/notifications", bell.path)
+        assertFalse(JSONObject(bell.body.readUtf8()).getBoolean("enabled"))
+        assertTrue(alerts.bells.isEmpty())
+    }
+
     @Test fun confirmsInstanceBeforeSendingCredentials() = runBlocking {
         enqueue("""{"server":"MyTube","api_version":"v1","version":"1.3.0","signup":"closed","providers":["nico"]}""")
         enqueue("""{"token":"test-only","restored":false}""")

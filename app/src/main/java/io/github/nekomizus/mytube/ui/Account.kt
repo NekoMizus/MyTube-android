@@ -1,0 +1,104 @@
+package io.github.nekomizus.mytube.ui
+
+import androidx.compose.runtime.*
+import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.nekomizus.mytube.data.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+class Preferences(activity: ActivityStore) {
+    private val prefs = activity.prefs
+    private fun flag(name: String, default: Boolean = false) = object {
+        private var value by mutableStateOf(prefs.getBoolean(name, default))
+        operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>) = value
+        operator fun setValue(owner: Any?, property: kotlin.reflect.KProperty<*>, new: Boolean) {
+            value = new
+            prefs.edit { putBoolean(name, new) }
+        }
+    }
+    var background by flag("background")
+    var mini by flag("mini", true)
+    var autoplay by flag("playlist", true)
+    var scroll by flag("shorts")
+    var dark by flag("dark")
+    var system by flag("system", true)
+    var suggestions by flag("suggestions", true)
+}
+
+class Alerts(private val api: Api) {
+    var bells by mutableStateOf(emptySet<String>())
+        private set
+    var unread by mutableIntStateOf(0)
+        private set
+    private val lock = Mutex()
+    private fun update(data: JSONObject) {
+        bells = data.strings("channels").toSet()
+        unread = data.getInt("unread")
+    }
+    suspend fun refresh() = lock.withLock {
+        update(api.http.request(api.instance.api("notifications")).data)
+    }
+    suspend fun toggle(id: String, enabled: Boolean) = lock.withLock {
+        update(api.http.request(api.instance.api("channels", id, "notifications"), "PUT",
+            JSONObject().put("enabled", enabled)).data)
+    }
+    suspend fun inbox(): Page<Video> = lock.withLock {
+        val data = api.http.request(api.instance.api("notifications", "read"), "POST", JSONObject()).data
+        update(data)
+        Page(data.getJSONArray("videos").mapItems(api.instance::card))
+    }
+}
+
+@Composable
+internal fun AccountUpdates(browser: Browser) {
+    val store = browser.activity
+    if (!store.available) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(browser, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                while (true) {
+                    try {
+                        browser.alerts.refresh()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // The inbox has its own retry UI. Preserve the previous badge while offline.
+                    }
+                    delay(30000)
+                }
+            }
+            launch {
+                while (true) {
+                    if (store.connected) browser.refreshSync()
+                    delay(30000)
+                }
+            }
+        }
+    }
+    LaunchedEffect(store) {
+        snapshotFlow { store.pending }.collect {
+            if (it > 0) {
+                delay(400)
+                browser.refreshSync()
+            }
+        }
+    }
+}
+
+private suspend fun Browser.refreshSync() {
+    try {
+        activity.refresh(api)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        activity.failure = e
+    }
+}

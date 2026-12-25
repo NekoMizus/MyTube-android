@@ -34,6 +34,7 @@ class WatchModel(
     var playbackFailed by mutableStateOf(false)
         private set
     var resumeMs: Long? = null
+    var recorded = false
     var playWhenReady = true
     private var job: Download? = null
     private var renewed = false

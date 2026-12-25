@@ -2,9 +2,24 @@
 
 ## Find and watch videos
 
-**Home** displays the catalog. Choose **On server** to see videos that
-are ready to play, or filter by provider or Shorts. Pull down to refresh.
-Open **Channels** to browse creators and subscribe on this device.
+**Home** ranks videos using your account preferences, watch history,
+likes and subscriptions. Tap a topic to narrow the feed. Tap it again to
+clear the filter. **On server** shows videos ready to play. Pull down to
+refresh. App tokens open the basic catalog.
+
+Choose **You → Settings → Recommendations** to customize Home blocks,
+change ranking weights or reduce repeated channels and tags with
+**Recommendation diversity**. Choose **Save** to apply the changes across
+clients. A shuffle count of 1 keeps score order. **Randomize Home**
+ignores scores and diversity. Use **Not interested** in a video menu to
+hide a suggestion. **Restore hidden suggestions** removes your personal
+exclusions.
+
+Open **Channels → Subscription uploads** for recent videos from creators
+you follow. The bell beside a subscription enables upload alerts on the
+server. Open the bell on Home or Channels to see recent uploads and mark
+alerts read. The app checks for new alerts while visible. Alerts,
+recommendation controls and sync require a password session.
 
 **Search** starts in your library. Select **YouTube** or **Nico** for
 remote results if your server and account allow it. You can also paste a
@@ -14,8 +29,23 @@ ID on your server. A missing video still needs a separate download request.
 Tap a video to start playback. Tap the player for playback controls and
 fullscreen. Scroll the row below the channel to change quality or
 select an audio track. Captions, chapters and downloaded comments appear when available.
-Press Back to leave fullscreen. Moving the app to the background pauses
-playback.
+Press Back to leave fullscreen. Back on the watch page minimizes the
+video so you can keep browsing. Tap the miniplayer to expand it or **×**
+to stop. Opening another video or Shorts replaces the current video.
+
+On supported Android 8 and newer devices, tap **Picture in picture** in
+the player to float the video over another app. To keep listening when
+the phone locks, turn on **You → Settings → Play audio in the background**.
+Use the media notification or lock screen to pause and resume. Background
+audio starts off. Removing MyTube from Recents stops playback.
+
+## Shorts
+
+Open **Shorts** or tap a Short on Home. Swipe up or down to change
+videos, tap to pause or resume, double-tap to like and drag the bottom
+bar to seek. Each Short loops until you swipe. **Auto-scroll** advances
+when playback finishes. Use the side controls to save, comment or open
+the full player. A remote Short needs a server download before playback.
 
 ## Download to the server
 
@@ -28,19 +58,43 @@ server stores the file. Playback on the phone requires a connection.
 
 Use a video’s menu to add it to a playlist or to **Watch later**.
 Playlists are shared on the instance. Opening a video in a playlist plays
-the next entry automatically. Removing an entry from an editable playlist
+the next downloaded entry automatically when it immediately follows the current one. Removing an entry from an editable playlist
 keeps other copies of the same video.
 
 **You** contains your watch history, liked videos and Watch later list.
-The app stores these, playback positions and subscriptions separately for
-each instance address and account on the device. They remain after sign-out
-and do not sync with other clients. To display a list the app requests
-current details for its IDs from your instance.
+Activity is separate for each instance address and account. To display
+a list the app requests current details for its IDs from your instance.
+Under **Comments** you can write, reply to, edit and delete private
+comments. These stay separate from imported discussions.
 
-Choose **Pause watch history** to stop recording views and progress.
-**Clear watch history** removes all recorded views and resume positions
-for this account. History keeps up to 500 videos. Clearing Android app storage removes
-all local lists, addresses and saved credentials.
+## Settings and sync
+
+Open **You → Settings** to manage signed-in devices, theme, playback,
+privacy and recent searches. With local activity, pausing watch history
+also pauses progress. Clearing it removes resume positions. Local history
+keeps up to 500 videos. Search history keeps 100 distinct searches.
+
+Sync starts off. To use it, sign in with a password and choose **Turn on
+sync** on each device. Select **Copy existing activity from this phone**
+first to add missing items. Existing server entries win during import.
+Otherwise the phone starts with the account copy alone.
+
+Sync covers watch and search history, pause settings, playback positions,
+likes and dislikes, Watch later, subscriptions and private comments.
+The server operator can read this data. With sync enabled, pausing or
+clearing watch history preserves playback positions. Device preferences
+and play counts stay local.
+
+The app saves pending changes on the phone and checks for updates when
+you return and every 30 seconds while visible. Choose **Sync now** to
+retry. **Disconnect this phone** returns to its original local activity
+and discards unsent changes. **Erase synced data** deletes the account
+copy and disconnects other devices when they reconnect. Both actions keep
+downloads and original local activity.
+
+Signing out keeps this account’s activity and preferences on the phone.
+Clearing Android app storage removes all local lists, addresses, pending
+edits and saved credentials.
 
 ## Connection privacy
 

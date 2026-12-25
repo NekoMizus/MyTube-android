@@ -117,10 +117,10 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
     Box {
         ActionIcon(Icons.Rounded.MoreVert, R.string.more) { expanded = true }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            if (video.downloaded) DropdownMenuItem(
+            DropdownMenuItem(
                 text = { Text(stringResource(if (saved) R.string.remove_later else R.string.save_later)) },
                 leadingIcon = { Icon(Icons.Outlined.WatchLater, null) },
-                onClick = { expanded = false; browser.activity.toggleSaved(video.id) },
+                onClick = { expanded = false; browser.activity.toggleSaved(video.id, video) },
             )
             if (browser.viewer.canEditPlaylists && video.downloaded) DropdownMenuItem(
                 text = { Text(stringResource(R.string.save_playlist)) },
@@ -134,6 +134,11 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
                     onClick = { expanded = false; browser.channel(id) },
                 )
             }
+            if (browser.viewer.fullSession && remove == null) DropdownMenuItem(
+                text = { Text("Not interested") },
+                leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                onClick = { expanded = false; browser.hide(video) },
+            )
             if (remove != null) DropdownMenuItem(
                 text = { Text(stringResource(R.string.playlist_remove)) },
                 leadingIcon = { Icon(Icons.Outlined.RemoveCircleOutline, null) },
@@ -150,7 +155,6 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
     val channel = video.channel
     val byline = channel.name.ifBlank { stringResource(R.string.unknown_channel) }
     val stats = videoStats(video)
-    val showMenu = video.downloaded || channel.id != null || remove != null
     val clickable = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = watch)
     if (compact) {
         Row(clickable.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -163,7 +167,7 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
                 if (stats.isNotEmpty()) Text(stats, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (showMenu) VideoMenu(video, remove)
+            VideoMenu(video, remove)
         }
         return
     }
@@ -181,7 +185,7 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
                     Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (showMenu) VideoMenu(video, remove)
+            VideoMenu(video, remove)
         }
     }
 }
@@ -203,7 +207,7 @@ fun VideoGrid(
         ) {
             if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
             itemsIndexed(pager.items, key = { index, video -> "${video.id}:${video.entryId}:$index" }) { index, video ->
-                VideoCard(video, compact, remove?.let { { it(video) } }) { browser.watch(video, listId, index) }
+                VideoCard(video, compact, remove?.let { { it(video) } }) { if (listId != null) browser.watch(video, listId, index) else browser.openCard(video) }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 PageEnd(pager) {

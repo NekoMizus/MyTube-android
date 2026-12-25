@@ -46,8 +46,8 @@ private val Day = lightColorScheme(
 )
 
 @Composable
-fun MyTubeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Night else Day, content = content)
+fun MyTubeTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (dark) Night else Day, content = content)
 }
 
 @Composable

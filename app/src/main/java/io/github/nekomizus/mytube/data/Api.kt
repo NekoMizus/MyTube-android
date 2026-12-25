@@ -4,11 +4,11 @@ import okhttp3.HttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
-private fun JSONObject.count(key: String) = if (isNull(key)) null else optLong(key)
-private fun JSONObject.strings(key: String) = getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } }
-private fun <T> JSONArray.mapItems(parse: (JSONObject) -> T) = List(length()) { parse(getJSONObject(it)) }
-private fun <T> JSONObject.page(parse: (JSONObject) -> T): Page<T> {
+internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+internal fun JSONObject.count(key: String) = if (isNull(key)) null else optLong(key)
+internal fun JSONObject.strings(key: String) = getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } }
+internal fun <T> JSONArray.mapItems(parse: (JSONObject) -> T) = List(length()) { parse(getJSONObject(it)) }
+internal fun <T> JSONObject.page(parse: (JSONObject) -> T): Page<T> {
     val items = getJSONArray("items").mapItems(parse)
     val pagination = optJSONObject("pagination")
     val next = if (items.isNotEmpty() && pagination?.optBoolean("more") == true) {
@@ -17,11 +17,11 @@ private fun <T> JSONObject.page(parse: (JSONObject) -> T): Page<T> {
     return Page(items, next)
 }
 
-private fun HttpUrl.query(vararg params: Pair<String, Any?>) = newBuilder().apply {
+internal fun HttpUrl.query(vararg params: Pair<String, Any?>) = newBuilder().apply {
     for ((key, value) in params) if (value != null) addQueryParameter(key, value.toString())
 }.build()
 
-private fun HttpUrl.page(offset: Int) = query("offset" to offset, "limit" to 24)
+internal fun HttpUrl.page(offset: Int) = query("offset" to offset, "limit" to 24)
 
 class AuthResult(val token: String?, val restored: Boolean)
 
@@ -30,7 +30,7 @@ class Api(
     token: String? = null,
     onExpired: () -> Unit = {},
 ) {
-    private val http = Http(token, onExpired)
+    internal val http = Http(token, onExpired)
 
     private suspend fun get(url: HttpUrl) = http.request(url).data
     private suspend fun post(url: HttpUrl, data: JSONObject) = http.request(url, "POST", data)
@@ -84,11 +84,13 @@ class Api(
     suspend fun related(id: String, offset: Int) =
         get(instance.api("videos", id, "related").page(offset)).page(::video)
 
-    suspend fun resolve(ids: List<String>, offset: Int): Page<Video> {
+    suspend fun resolve(ids: List<String>, offset: Int, previews: Map<String, Video> = emptyMap()): Page<Video> {
         val slice = ids.drop(offset).take(24)
         if (slice.isEmpty()) return Page(emptyList())
         val data = post(instance.api("library", "resolve"), JSONObject().put("ids", JSONArray(slice))).data
-        val items = data.getJSONArray("items").mapItems { it.optJSONObject("video")?.let(::video) }
+        val items = data.getJSONArray("items").mapItems {
+            it.optJSONObject("video")?.let(::video) ?: previews[it.optString("requested_id")]
+        }
         return Page(items.filterNotNull(), (offset + slice.size).takeIf { it < ids.size })
     }
 

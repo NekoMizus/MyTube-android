@@ -131,12 +131,8 @@
     <string name="done">Complete</string>
     <string name="failed">Failed</string>
     <string name="job_number">Job %1$d</string>
-    <string name="on_this_device">On this device</string>
-    <string name="pause_history">Pause watch history</string>
     <string name="clear_history">Clear watch history</string>
     <string name="clear_history_prompt">This clears history and playback positions for this account on this device.</string>
-    <string name="clear">Clear</string>
-    <string name="local_activity">Your history, likes, Watch later list and subscriptions stay on this device.</string>
     <string name="session_info">MyTube %1$s · %2$s</string>
     <string name="account_session">Account session</string>
     <string name="connected_token">App token</string>
@@ -170,4 +166,18 @@
     <string name="playlist_next">Next in playlist</string>
     <string name="recent_instances">Recent instances</string>
     <string name="forget_instance">Forget %1$s</string>
+    <string name="settings">Settings</string>
+    <string name="disconnect_sync">Disconnect this phone</string>
+    <string name="disconnect_prompt">Return to your original phone activity. Any changes still waiting to sync will be lost.</string>
+    <string name="erase_sync">Erase synced data</string>
+    <string name="erase_prompt">Delete synced activity from the server and disconnect every device? Original local activity and downloads will stay.</string>
+    <string name="clear_search_history">Clear search history</string>
+    <string name="clear_search_prompt">Remove saved searches for this account, including on connected devices if sync is on?</string>
+    <string name="clear_remote">Remove watch history on all connected devices? Resume positions will stay.</string>
+    <string name="restore_suggestions">Restore hidden suggestions</string>
+    <string name="restore_prompt">Remove all your personal video and channel exclusions on this server?</string>
+    <string name="delete_comment">Delete private comment</string>
+    <string name="delete_prompt">Remove this private comment and all its replies?</string>
+    <string name="revoke_device">Sign out device</string>
+    <string name="revoke_prompt">End the selected session on the other device?</string>
 </resources>

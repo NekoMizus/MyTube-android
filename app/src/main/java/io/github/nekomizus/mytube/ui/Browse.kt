@@ -63,18 +63,22 @@ fun HomeScreen() {
     val api = browser.api
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     val active = filter
-    val content = pager(active to browser.catalogVersion) { api.videos(it, active) }
+
     Column {
         Header {
+            InboxButton()
             if (browser.viewer.canDownload) ActionIcon(Icons.Outlined.FileDownload, R.string.queue) {
                 browser.open("downloads")
             }
         }
         Choices(linkedMapOf(Filter.ALL to R.string.all, Filter.DOWNLOADED to R.string.on_server,
-            Filter.SHORTS to R.string.shorts, Filter.YOUTUBE to R.string.youtube, Filter.NICO to R.string.nico), active) {
+            Filter.YOUTUBE to R.string.youtube, Filter.NICO to R.string.nico), active) {
             filter = it
         }
-        key(active) { VideoGrid(content, Modifier.weight(1f).fillMaxWidth()) }
+        if (active == Filter.ALL && browser.viewer.fullSession) Recommendations()
+        else key(active) {
+            VideoGrid(pager(active to browser.catalogVersion) { api.videos(it, active) }, Modifier.weight(1f).fillMaxWidth())
+        }
     }
 }
 
@@ -107,6 +111,7 @@ fun SearchScreen() {
             error = R.string.query_limit
             return
         }
+        browser.activity.searched(term)
         query = term
         focus.clearFocus()
     }
@@ -151,7 +156,16 @@ fun SearchScreen() {
         val term = query
         val source = provider
         if (term.isBlank()) {
-            EmptyState(Icons.Rounded.Search, stringResource(R.string.search_empty), stringResource(R.string.search_help))
+            val history = browser.activity
+            if (history.searches.isEmpty() || !browser.preferences.suggestions)
+                EmptyState(Icons.Rounded.Search, stringResource(R.string.search_empty), stringResource(R.string.search_help))
+            else LazyColumn {
+                items(history.searches) { previous ->
+                    ListItem(headlineContent = { Text(previous) }, leadingContent = { Icon(Icons.Rounded.History, null) },
+                        trailingContent = { IconButton({ history.forget(previous) }) { Icon(Icons.Rounded.Close, "Remove search") } },
+                        modifier = Modifier.clickable { input = previous; search() })
+                }
+            }
         } else {
             val content = pager(Triple(term, source, browser.catalogVersion)) { api.search(term, source, it) }
             key(term, source) {
@@ -173,7 +187,8 @@ fun CollectionScreen(collection: Collection) {
         Collection.LIKED -> browser.activity.liked
         Collection.SAVED -> browser.activity.saved
     }
-    val list = pager(ids) { api.resolve(ids, it) }
+    val previews = if (collection == Collection.SAVED) browser.activity.previews else emptyMap()
+    val list = pager(ids to previews) { api.resolve(ids, it, previews) }
     Column {
         Header(stringResource(collection.label), back = true)
         VideoGrid(list, Modifier.weight(1f).fillMaxWidth(), compact = true, empty = {
@@ -204,7 +219,11 @@ fun ChannelsScreen() {
         }
     }
     Column {
-        Header(stringResource(R.string.channels))
+        Header(stringResource(R.string.channels)) { InboxButton() }
+        TextButton({ browser.open("uploads") }, Modifier.padding(horizontal = 12.dp)) {
+            Icon(Icons.Outlined.Subscriptions, null)
+            Text("  Subscription uploads")
+        }
         Choices(linkedMapOf(false to R.string.all, true to R.string.subscriptions), subscribed) { subscribed = it }
         PullToRefreshBox(content.refreshing, content::refresh, Modifier.fillMaxSize()) {
             key(subscribed) {
@@ -215,7 +234,7 @@ fun ChannelsScreen() {
                             leadingContent = { Avatar(channel.name, channel.avatar, Modifier.size(52.dp)) },
                             headlineContent = { ChannelName(channel) },
                             supportingContent = { ChannelDetails(channel) },
-                            trailingContent = { channel.id?.let { SubscribeButton(it, compact = true) } },
+                            trailingContent = { Row { channel.id?.let { SubscribeButton(it, compact = true) } } },
                         )
                     }
                     item {
@@ -252,9 +271,22 @@ fun ChannelDetails(channel: Channel) {
 
 @Composable
 fun SubscribeButton(id: String, compact: Boolean = false) {
-    val activity = LocalBrowser.current.activity
+    val browser = LocalBrowser.current
+    val activity = browser.activity
     val selected = id in activity.subscriptions
-    val action = { activity.toggleSubscription(id) }
+    val enabled = id in browser.alerts.bells
+    val action = {
+        if (selected && browser.viewer.fullSession && enabled) browser.attempt {
+            browser.alerts.toggle(id, false)
+            if (id in activity.subscriptions) activity.toggleSubscription(id)
+        } else activity.toggleSubscription(id)
+    }
+    if ((selected || enabled) && browser.viewer.fullSession) {
+        IconButton({ browser.attempt { browser.alerts.toggle(id, !enabled) } }) {
+            Icon(if (enabled) Icons.Rounded.NotificationsActive else Icons.Outlined.NotificationsNone,
+                if (enabled) "Turn off upload alerts" else "Turn on upload alerts")
+        }
+    }
     if (compact) {
         ActionIcon(if (selected) Icons.Rounded.CheckCircle else Icons.Outlined.AddCircleOutline,
             if (selected) R.string.unsubscribe else R.string.subscribe, action)

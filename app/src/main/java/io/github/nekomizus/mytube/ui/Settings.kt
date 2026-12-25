@@ -1,0 +1,262 @@
+package io.github.nekomizus.mytube.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import io.github.nekomizus.mytube.R
+import io.github.nekomizus.mytube.data.*
+import org.json.JSONObject
+import java.math.BigDecimal
+
+@Composable
+private fun Toggle(label: String, value: Boolean, update: (Boolean) -> Unit) {
+    ListItem(headlineContent = { Text(label) }, trailingContent = { Switch(value, null) },
+        modifier = Modifier.toggleable(value, role = Role.Switch, onValueChange = update))
+}
+
+@Composable
+private fun Heading(text: String) {
+    HorizontalDivider()
+    Text(text, Modifier.padding(16.dp, 12.dp), color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleMedium)
+}
+
+@Composable
+private fun ConfirmButton(title: Int, prompt: Int, action: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    TextButton({ confirming = true }, Modifier.padding(horizontal = 6.dp)) { Text(stringResource(title)) }
+    if (confirming) Confirm(title, prompt, title, { confirming = false }) {
+        confirming = false
+        action()
+    }
+}
+
+@Composable
+private fun SyncSettings() {
+    val browser = LocalBrowser.current
+    val store = browser.activity
+    var copy by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    fun run(block: suspend () -> Unit) {
+        working = true
+        browser.attempt {
+            try { block() } finally { working = false }
+        }
+    }
+    Heading("Sync across devices")
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        if (store.connected) {
+            Text(if (store.pending == 0) "Connected to this account" else "Waiting to send changes")
+            store.failure?.let { Notice(LocalContext.current.message(it)) }
+            TextButton({ run { store.refresh(browser.api) } }, enabled = !working) { Text("Sync now") }
+            ConfirmButton(R.string.disconnect_sync, R.string.disconnect_prompt) {
+                run { store.disconnect(browser.api, false) }
+            }
+            ConfirmButton(R.string.erase_sync, R.string.erase_prompt) {
+                run { store.disconnect(browser.api, true) }
+            }
+        } else {
+            Text("Keep history, searches, positions, ratings, Watch later, subscriptions and private comments on your server. Its operator can read them.")
+            Toggle("Copy existing activity from this phone", copy) { copy = it }
+            Text("Existing account items take priority. Disconnect to return to local activity.",
+                style = MaterialTheme.typography.bodySmall)
+            Button({ run { store.connect(browser.api, copy) } }, enabled = !working) { Text("Turn on sync") }
+        }
+        if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun Sessions() {
+    val browser = LocalBrowser.current
+    var expanded by remember { mutableStateOf(false) }
+    TextButton({ expanded = !expanded }, Modifier.padding(horizontal = 6.dp)) { Text("Signed-in devices") }
+    if (!expanded) return
+    val sessions = pager(Unit, "sessions") { offset ->
+        browser.api.http.request(browser.api.instance.api("me", "sessions").page(offset)).data.page { it }
+    }
+    sessions.items.forEach { item ->
+        key(item.getLong("id")) {
+            ListItem(headlineContent = { Text(item.text("name") ?: item.getString("kind")) },
+                supportingContent = { Text("Expires " + item.optString("expires")) },
+                trailingContent = {
+                    if (item.optBoolean("current")) Text("This phone")
+                    else ConfirmButton(R.string.revoke_device, R.string.revoke_prompt) {
+                        browser.attempt {
+                            browser.api.http.request(browser.api.instance.api("me", "sessions", item.getString("id")), "DELETE")
+                            sessions.refresh()
+                        }
+                    }
+                })
+        }
+    }
+    PageEnd(sessions)
+}
+
+@Composable
+fun SettingsScreen(signOut: (Boolean) -> Unit) {
+    val browser = LocalBrowser.current
+    val prefs = browser.preferences
+    val store = browser.activity
+    Column {
+        Header(stringResource(R.string.settings), back = true, search = false)
+        LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
+            item {
+                Heading("Account")
+                ListItem(headlineContent = { Text(browser.viewer.username) },
+                    supportingContent = { Text(browser.api.instance.address) },
+                    trailingContent = { ConfirmButton(R.string.sign_out, if (browser.viewer.fullSession)
+                        R.string.logout_confirm else R.string.forget_token) { signOut(false) } })
+                if (browser.viewer.fullSession) Sessions()
+                else Text("Sign in with a password for sync, recommendations and alerts.", Modifier.padding(16.dp))
+            }
+            item {
+                Heading("Appearance")
+                Toggle("Use device theme", prefs.system) { prefs.system = it }
+                if (!prefs.system) Toggle("Dark theme", prefs.dark) { prefs.dark = it }
+            }
+            if (browser.viewer.canWatch) {
+                item {
+                    Heading("Playback")
+                    Toggle("Minimize when leaving a video", prefs.mini) { prefs.mini = it }
+                    Toggle("Play audio in the background", prefs.background) { prefs.background = it }
+                    Toggle("Autoplay next in playlist", prefs.autoplay) { prefs.autoplay = it }
+                    Toggle("Auto-scroll Shorts", prefs.scroll) { prefs.scroll = it }
+                }
+                if (store.available) {
+                    item {
+                        ListItem(headlineContent = { Text("Recommendations") },
+                            supportingContent = { Text("Home blocks, ranking weights and diversity") },
+                            trailingContent = { Icon(Icons.Outlined.Tune, null) },
+                            modifier = Modifier.clickable { browser.open("preferences") })
+                    }
+                    item { SyncSettings() }
+                }
+                item {
+                    Heading("Privacy")
+                    Text(if (store.connected) "Changes apply to all synced devices." else "Activity stays on this phone.",
+                        Modifier.padding(horizontal = 16.dp))
+                    Toggle("Pause watch history", store.paused, store::setHistoryPaused)
+                    ConfirmButton(R.string.clear_history, if (store.connected) R.string.clear_remote else R.string.clear_history_prompt,
+                        store::clearHistory)
+                    Heading("Search")
+                    Toggle("Show recent searches", prefs.suggestions) { prefs.suggestions = it }
+                    Toggle("Pause search history", store.searchPaused, store::pauseSearch)
+                    ConfirmButton(R.string.clear_search_history, R.string.clear_search_prompt, store::clearSearch)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Rule(row: JSONObject, pending: JSONObject?, change: (JSONObject) -> Unit) {
+    val min = row.getDouble("minimum")
+    val max = row.getDouble("maximum")
+    val value = pending?.optDouble("value", row.getDouble("value")) ?: row.getDouble("value")
+    val step = row.getDouble("step")
+    val label = row.getString("label")
+    val modes = row.optJSONObject("modes")
+    val mode = pending?.text("mode") ?: row.text("mode")
+    fun update(number: Double, selected: String? = mode) {
+        val data = JSONObject().put("value", BigDecimal.valueOf(number).setScale(2, java.math.RoundingMode.HALF_UP).toDouble())
+        if (modes != null) data.put("mode", selected)
+        change(data)
+    }
+    if (!row.optBoolean("enabled") || min == max && modes == null) {
+        ListItem(headlineContent = { Text(label) }, supportingContent = { Text("Set by your administrator") })
+        return
+    }
+    if (min == 0.0 && max == 1.0 && step == 1.0) {
+        Toggle(label, value == 1.0) { update(if (it) 1.0 else 0.0) }
+    } else {
+        ListItem(headlineContent = { Text(label) }, supportingContent = { Text(row.optString("description")) })
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ update((value - step).coerceAtLeast(min)) }, enabled = value > min) {
+                Icon(Icons.Outlined.Remove, "Decrease $label")
+            }
+            var draft by remember(value) { mutableFloatStateOf(value.toFloat()) }
+            Slider(draft, { draft = it }, Modifier.weight(1f), valueRange = min.toFloat()..max.toFloat(),
+                onValueChangeFinished = {
+                    val rounded = (min + kotlin.math.round((draft - min) / step) * step).coerceIn(min, max)
+                    draft = rounded.toFloat()
+                    update(rounded)
+                })
+            Text(BigDecimal.valueOf(draft.toDouble()).setScale(2, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros().toPlainString(), Modifier.padding(start = 8.dp))
+            IconButton({ update((value + step).coerceAtMost(max)) }, enabled = value < max) {
+                Icon(Icons.Outlined.Add, "Increase $label")
+            }
+        }
+    }
+    if (modes != null && value > 0) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            modes.keys().forEach { key ->
+                FilterChip(mode == key, { update(value, key) }, { Text(modes.getString(key)) })
+            }
+        }
+    }
+}
+
+@Composable
+fun RecommendationSettings() {
+    val browser = LocalBrowser.current
+    val api = browser.api
+    val url = api.instance.api("me", "recommendations")
+    val list = pager(Unit, "rules") { Page(listOf(api.http.request(url).data)) }
+    val edits = remember { mutableStateMapOf<String, JSONObject>() }
+    var saving by remember { mutableStateOf(false) }
+    Column {
+        Header("Recommendations", back = true, search = false) {
+            TextButton(enabled = !saving && edits.isNotEmpty(), onClick = {
+                saving = true
+                val changes = edits.toMap()
+                browser.attempt {
+                    try {
+                        api.http.request(url, "PATCH", JSONObject().put("rules", JSONObject(changes)))
+                        browser.catalogVersion++
+                        changes.forEach { (key, sent) -> if (edits[key] === sent) edits.remove(key) }
+                        list.refresh()
+                        browser.message("Preferences saved")
+                    } finally { saving = false }
+                }
+            }) { Text("Save") }
+        }
+        LazyColumn {
+            item {
+                ConfirmButton(R.string.restore_suggestions, R.string.restore_prompt) {
+                    browser.attempt {
+                        api.http.request(api.instance.api("exclusions"), "DELETE")
+                        browser.hidden = emptySet()
+                        browser.catalogVersion++
+                        browser.message("Suggestions restored")
+                    }
+                }
+            }
+            val data = list.items.firstOrNull()
+            if (data != null) for ((group, title) in listOf("blocks" to "Home blocks",
+                    "options" to "Ranking and diversity", "basic" to "Recommendation weights")) {
+                item { Heading(title) }
+                items(data.getJSONObject("groups").strings(group).filter { it != "watch_queue_size" }) { key ->
+                    Rule(data.getJSONObject("rules").getJSONObject(key), edits[key]) { edits[key] = it }
+                }
+            }
+            item { PageEnd(list) }
+        }
+    }
+}
