@@ -50,18 +50,20 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
-fun WatchScreen(link: WatchLink, list: String?, position: Int, tabs: Boolean) {
+fun WatchScreen(link: WatchLink, list: String?, entry: Long?, queue: Pager<Video>?, tabs: Boolean) {
     val browser = LocalBrowser.current
     val owner = watchOwner(requireNotNull(browser.playing))
     val model = viewModel<WatchModel>(owner) {
-        WatchModel(browser.api, link.id, browser.preview(link.id), list, position, link)
+        WatchModel(browser.api, link.id, browser.preview(link.id), browser.viewer,
+            browser.session.server.providers, list, entry, link)
     }
-    VideoScope { WatchContent(model, list, position, tabs) }
+    VideoScope { WatchContent(model, queue, tabs) }
 }
 
 @Composable
-private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: Boolean) {
+private fun WatchContent(model: WatchModel, queue: Pager<Video>?, tabs: Boolean) {
     val browser = LocalBrowser.current
+    val list = model.listId
     val video = model.video
     val updated = browser.downloads.assetUpdates[video?.id]
     LaunchedEffect(updated) {
@@ -77,9 +79,15 @@ private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: 
     val ranked = remember(related?.items, browser.hidden, video?.id) {
         related?.items.orEmpty().filterNot { it.id == video?.id || it.id in browser.hidden }
     }
-    val upcoming = if (list == null) ranked.firstOrNull() else model.next
+    val cursor = if (queue != null && model.entryId != null) remember(queue.items, queue.more, mode, model.entryId) {
+        QueueCursor(queue.items, model.entryId, queue.more, mode == EndMode.REPEAT_LIST)
+    } else null
+    LaunchedEffect(cursor, queue?.loading, queue?.failure) {
+        if (cursor?.pending == true && queue?.failure == null) queue?.loadMore()
+    }
+    val upcoming = if (list == null) ranked.firstOrNull() else cursor?.next
     val size = if (browser.viewer.fullSession) model.queueSize else prefs.queueSize
-    val ready = model.recorded && model.playlistLoaded && related != null && !related.loading && related.failure == null
+    val ready = model.recorded && cursor?.pending != true && related != null && !related.loading && related.failure == null
     LaunchedEffect(ready, size) {
         if (size == 0) model.stopQueue()
         else if (ready) model.queue(browser.viewer, upcoming?.takeIf { browser.supports(it.id) },
@@ -90,9 +98,16 @@ private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: 
         onDispose { if (browser.timeline === timeline) browser.timeline = null }
     }
     fun advance(next: Video) {
-        if (browser.playing != target || prefs.endMode(list != null) != EndMode.AUTO) return
+        val currentMode = prefs.endMode(list != null)
+        if (browser.playing != target || !currentMode.advances) return
+        // The player can attach before the next page arrives. Check the live order
+        // again when its timer fires, including changes made under the miniplayer.
+        if (queue != null && model.entryId != null) {
+            val live = QueueCursor(queue.items, model.entryId, queue.more, currentMode == EndMode.REPEAT_LIST)
+            if (live.next?.entryId != next.entryId) return
+        }
         val minimized = browser.mini
-        browser.watch(next, list, position + 1)
+        if (list != null) browser.playEntry(next, list) else browser.watch(next)
         browser.mini = minimized
     }
     val player = rememberPlayer(model, browser.activity, ::advance) { timeline.ended = true }
@@ -102,8 +117,12 @@ private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: 
     }
     LaunchedEffect(timeline.ended, mode, upcoming) {
         if (!timeline.ended) return@LaunchedEffect
-        if (mode != EndMode.AUTO) timeline.cancel()
-        else if (upcoming != null) optional {
+        if (!mode.advances) timeline.cancel()
+        else if (list != null) {
+            if (timeline.countdown?.video?.entryId != null && timeline.countdown?.video?.entryId != upcoming?.entryId) {
+                timeline.cancel()
+            } else if (upcoming != null) timeline.start(upcoming)
+        } else if (upcoming != null) optional {
             val next = if (upcoming.downloaded) upcoming else browser.api.video(upcoming.id)
             if (next.downloaded && timeline.ended) timeline.start(next)
         }
@@ -222,9 +241,7 @@ private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: 
             val details = if (wide) Modifier.fillMaxWidth(.43f).fillMaxHeight().align(Alignment.CenterEnd)
                 else Modifier.fillMaxSize().padding(top = maxWidth * 9f / 16f)
             detailsState.SaveableStateProvider("details") {
-                WatchDetails(model, video, player, details, related, { panel = it }) { next ->
-                    browser.watch(next, list, position + 1)
-                }
+                WatchDetails(model, video, player, details, related, queue, cursor) { panel = it }
             }
         }
     }
@@ -263,7 +280,7 @@ private fun recommendations(model: WatchModel, id: String): Pager<Video> {
 @Composable
 private fun WatchDetails(
     model: WatchModel, video: Video, player: Player?, modifier: Modifier, suggestions: Pager<Video>?,
-    show: (Panel) -> Unit, playNext: (Video) -> Unit,
+    queue: Pager<Video>?, cursor: QueueCursor?, show: (Panel) -> Unit,
 ) {
     val browser = LocalBrowser.current
     val api = browser.api
@@ -284,6 +301,11 @@ private fun WatchDetails(
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (queue != null && cursor != null && model.listId != null) {
+                    QueueControls(queue, cursor, !video.downloaded || model.error != null || model.playbackFailed) {
+                        browser.playEntry(it, model.listId)
+                    }
+                }
                 val stats = videoStats(video)
                 if (stats.isNotBlank()) Text(stats, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
@@ -306,6 +328,7 @@ private fun WatchDetails(
                             when (model.jobState) {
                                 "queued" -> R.string.download_queued
                                 "running" -> R.string.downloading
+                                "failed" -> R.string.retry_download
                                 else -> R.string.download_video
                             }, model.loading, action = model::download,
                         )
@@ -318,17 +341,9 @@ private fun WatchDetails(
                 video.description?.let { Description(it) }
                 if (video.downloaded) OutlinedButton({
                     tab = R.string.transcript
-                    state.requestScrollToItem(if (model.next == null) 1 else 2)
+                    state.requestScrollToItem(1)
                 }, enabled = player != null) {
                     Text("Show transcript")
-                }
-            }
-        }
-        model.next?.let { next ->
-            item {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(stringResource(R.string.playlist_next), fontWeight = FontWeight.Bold)
-                    VideoCard(next, compact = true) { playNext(next) }
                 }
             }
         }
@@ -342,7 +357,7 @@ private fun WatchDetails(
             item { PageEnd(comments) { EmptyState(Icons.AutoMirrored.Outlined.Comment, stringResource(R.string.no_comments)) } }
         }
         if (related != null) {
-            items(related.items.filterNot { it.id == model.next?.id || it.id in browser.hidden }) { item ->
+            items(related.items.filterNot { it.id == cursor?.next?.id || it.id in browser.hidden }) { item ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     VideoCard(item, compact = true) { browser.watch(item) }
                 }

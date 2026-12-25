@@ -58,7 +58,7 @@ class Api(
     suspend fun me(): Viewer {
         val data = get(instance.api("me"))
         return Viewer(data.getLong("id"), data.getString("username"), data.strings("scopes").toSet(),
-            if (data.has("permissions")) data.strings("permissions").toSet() else null)
+            if (data.has("permissions")) data.strings("permissions").toSet() else null, data.optBoolean("admin"))
     }
 
     suspend fun logout() {
@@ -119,14 +119,19 @@ class Api(
         get(instance.api("channels", id, "videos").query("offset" to offset, "limit" to 100)).page(::video)
 
     suspend fun playlists(offset: Int) = get(instance.api("playlists").page(offset)).page(::playlist)
-    suspend fun playlist(id: String, offset: Int): Page<Video> {
-        val data = get(instance.api("playlists", id).page(offset))
-        return data.page(::video).copy(playlist = playlist(data))
+    suspend fun playlist(id: String, offset: Int, order: String = "mine", limit: Int = 24): Page<Video> {
+        val data = get(instance.api("playlists", id).query("offset" to offset, "limit" to limit, "order" to order))
+        val page = data.page(::video)
+        val list = playlist(data)
+        if (list.id != id || page.items.map { it.entry }.distinct().size != page.items.size) throw ApiError(0)
+        return page.copy(playlist = list)
     }
 
     suspend fun myPlaylists() = get(instance.api("me", "playlists")).getJSONArray("playlists").mapItems(::playlist)
-    suspend fun createPlaylist(title: String, videoId: String? = null): Playlist {
+    suspend fun createPlaylist(title: String, videoId: String? = null, ids: List<String>? = null): Playlist {
+        require(ids == null || videoId == null)
         val body = JSONObject().put("title", title.trim()).put("video_id", videoId)
+        if (ids != null) body.put("video_ids", JSONArray(ids))
         return playlist(post(instance.api("playlists"), body).data)
     }
 
@@ -158,10 +163,12 @@ class Api(
         },
     )
 
-    private fun playlist(data: JSONObject) = Playlist(
+    internal fun playlist(data: JSONObject) = Playlist(
         data.getString("id"), data.getString("title"), data.text("creator"),
         instance.media(data.text("cover"), artwork = true), data.optInt("total"), data.optBoolean("editable"),
-        data.text("description"),
+        data.text("description"), data.optString("source"), data.text("creator_id"), data.text("view_count")?.toLongOrNull(),
+        data.optLong("revision", -1), data.optBoolean("can_set_default"),
+        data.optString("mine", "inherit"), data.optString("shared", "source"),
     )
 
     private fun channel(data: JSONObject): Channel = Channel(

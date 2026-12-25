@@ -44,7 +44,7 @@ audio starts off. Removing MyTube from Recents stops playback.
 Tap **Playback** below the channel or the sliders on the video. Choose
 **Off**, **Autoplay** or **Loop video**. The app remembers separate choices
 for playlists and other videos. Autoplay starts on for playlists and off
-elsewhere. It follows the immediate playlist entry or the first ranked
+elsewhere. It follows the saved playlist order or plays the first ranked
 suggestion if that video is available. Choose **Play now** or **Cancel**
 during the five-second countdown.
 
@@ -141,7 +141,39 @@ Settings → Recommendations**, set **Recommendations to queue on Watch**
 from 0 (off) to 50. The default is 1. App tokens with download access
 have a local control under **Settings → Playback**.
 
-## Playlists and personal activity
+## Playlists
+
+Open **Playlists** and tap **+** to create a shared list. With download
+access, tap the cloud icon to import a YouTube playlist or Nico mylist.
+Paste a link or enter an ID. Numeric IDs use Nico. You can also use
+`ytPL123` or `nv123`. On an imported list, use the menu to **Update
+metadata** or **Update video list** separately.
+
+The local creator or an admin can choose **Edit playlist** to change
+the title, creator and description. **Optional details** accepts a
+channel ID, @handle or Nico ID and a manual view count. **Delete playlist**
+removes the list for everyone and keeps its videos in the library.
+
+Choose **Order → My order** to sort just for your account. Local creators
+and admins can also set **Everyone’s default**. Choose **Original order**,
+**Latest**, **Oldest** or **Popular**, or drag the handles or tap the arrows
+to preview a custom sequence. Tap **Save order** to apply it. If the list
+changed, review the reloaded entries and make your changes again.
+Choose **Shared default** under **My order** to remove your override.
+
+Use **Select videos** to pick individual entries across pages. The selection
+menu can select the whole list or **Copy to playlist**. Copies preserve
+repeats in playback order. Downloads count each missing video once.
+Admins signed in with a password can **Set storage** for selected videos.
+
+**Play all** starts at the first entry. Tap the queue below the video
+to jump to any occurrence, or use the previous and next buttons.
+Playback stops at the end unless you select **Loop playlist** in
+**Playback**. For missing media, the player waits for an existing job or
+offers **Download to server** when allowed. Retry a failed download or
+tap **Skip**. Leaving the queue keeps accepted server jobs running.
+
+## Personal activity
 
 Use a video’s menu to add it to a playlist or to **Watch later**.
 Playlists are shared on the instance. Removing an entry from an

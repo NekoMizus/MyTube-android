@@ -35,7 +35,7 @@ internal fun ModePicker(list: Boolean) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text(if (list) "In playlists" else "Outside playlists", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            EndMode.entries.forEach { mode ->
+            EndMode.entries.filter { list || it != EndMode.REPEAT_LIST }.forEach { mode ->
                 FilterChip(prefs.endMode(list) == mode, { prefs.setMode(list, mode) }, { Text(mode.label) })
             }
         }

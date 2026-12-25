@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.ImageLoader
 import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.SessionState
@@ -59,8 +60,9 @@ class Browser(
     val activity: ActivityStore,
     private val snackbar: SnackbarHostState,
     private val scope: CoroutineScope,
+    continuous: MutableState<Boolean>,
 ) {
-    val preferences = Preferences(activity)
+    val preferences = Preferences(activity, continuous)
     val alerts = Alerts(session.api)
     internal var timeline: io.github.nekomizus.mytube.player.Timeline? = null
     var playing by current
@@ -110,6 +112,7 @@ class Browser(
     fun playlist(id: String) = open("playlist/${Uri.encode(id)}")
     fun watch(link: WatchLink) {
         timeline?.cancel()
+        preferences.playAll = false
         // Reopening the same link must check that the clip still exists and reapply its start.
         playing = Uri.Builder().path(link.id).apply {
             link.clip?.let { appendQueryParameter("clip", it) }
@@ -120,15 +123,21 @@ class Browser(
     }
     fun watch(id: String) {
         timeline?.cancel()
+        preferences.playAll = false
         playing = Uri.encode(id)
         mini = false
     }
-    fun watch(video: Video, list: String? = null, position: Int = 0) {
+    fun watch(video: Video, list: String? = null, playAll: Boolean = false) {
         timeline?.cancel()
         previews.put(video.id, video)
-        playing = Uri.encode(video.id) + if (list != null) "/${Uri.encode(list)}/$position" else ""
+        preferences.playAll = playAll
+        playing = Uri.encode(video.id) + if (list != null) {
+            "/${Uri.encode(list)}/${video.entry}?open=${android.os.SystemClock.elapsedRealtimeNanos()}"
+        } else ""
         mini = false
     }
+
+    fun playEntry(video: Video, list: String) = watch(video, list, preferences.playAll)
 
     fun message(text: String) {
         scope.launch {
@@ -148,10 +157,14 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val current = rememberSaveable { mutableStateOf<String?>(null) }
     val minimized = rememberSaveable { mutableStateOf(false) }
+    val continuous = rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(current.value) {
+        if (current.value == null) continuous.value = false
+    }
     val browser = remember(session, nav) {
         val images = ImageLoader.Builder(context).okHttpClient(network).diskCache(null).build()
         val activity = ActivityStore(context, session.server.instance, session.viewer)
-        Browser(session, context, current, minimized, nav, images, activity, snack, scope)
+        Browser(session, context, current, minimized, nav, images, activity, snack, scope, continuous)
     }
     DisposableEffect(browser) { onDispose { browser.images.shutdown() } }
     LaunchedEffect(session) { session.notice?.let(browser::message) }
@@ -223,13 +236,23 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                 }
             }
             browser.playing?.let { target ->
+                val uri = "/$target".toUri()
+                val parts = uri.pathSegments
+                val list = parts.getOrNull(1)
+                // Keep the ordered pages across video changes, and release them on leaving the list.
+                val queue = if (list == null) null else key(list) {
+                    val pages = viewModel<Pager<Video>>(
+                        watchOwner("playlist/$list"), key = "queue",
+                    ) { Pager() }
+                    LaunchedEffect(pages, browser.playlistVersion) {
+                        pages.attach(list, browser.playlistVersion) { session.api.playlist(list, it) }
+                    }
+                    pages
+                }
                 key(target) {
-                    val uri = "/$target".toUri()
-                    val parts = uri.pathSegments
                     val link = WatchLink(parts.first(), uri.getQueryParameter("clip"),
                         uri.getQueryParameter("startMs")?.toLongOrNull())
-                    WatchScreen(link, parts.getOrNull(1),
-                        parts.getOrNull(2)?.toIntOrNull() ?: 0, selected != null)
+                    WatchScreen(link, list, parts.getOrNull(2)?.toLongOrNull(), queue, selected != null)
                 }
             }
             DownloadProgress()

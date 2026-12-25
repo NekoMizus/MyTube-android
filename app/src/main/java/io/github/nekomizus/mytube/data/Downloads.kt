@@ -29,7 +29,7 @@ internal data class DownloadRequest(
                 "playlists" -> provider == "youtube" || target.matches(Regex("nv:[0-9]{1,18}"))
                 else -> false
             }
-            "playlist" -> action == "discover"
+            "playlist" -> action in listOf("discover", "metadata", "videos") && validPlaylistKey(target)
             "comments" -> viewer.canComment
             "subtitles", "dub" -> validLanguage(language.orEmpty())
             else -> kind in listOf("video", "metadata", "thumbnail")
@@ -83,6 +83,29 @@ internal suspend fun Api.follow(
 }
 
 internal enum class MediaState { MISSING, QUEUED, RUNNING, FAILED, READY }
+
+// A prefetch or another viewer action may already own the job. Poll its visible
+// state without submitting anything. The owning Watch model is cancelled on exit.
+internal suspend fun Api.awaitPlaylistMedia(
+    item: Video, viewer: Viewer, wait: suspend (Long) -> Unit = { delay(it) }, update: (String) -> Unit,
+): Video {
+    if (item.downloaded || !viewer.canWatch || !viewer.canDownload) return item
+    var waiting = false
+    while (true) {
+        when (val state = availability(viewer)[item.id]) {
+            MediaState.QUEUED, MediaState.RUNNING -> {
+                waiting = true
+                update(state.name.lowercase())
+                wait(2000)
+            }
+            MediaState.FAILED -> {
+                update("failed")
+                return item
+            }
+            else -> return if (waiting || state == MediaState.READY) video(item.id) else item
+        }
+    }
+}
 
 internal fun Video.mediaState(states: Map<String, MediaState>) =
     if (downloaded) MediaState.READY else states[id] ?: MediaState.MISSING

@@ -29,16 +29,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
-internal data class Review(val ids: List<String>, val unavailable: Int)
+internal val Video.pickKey get() = entryId?.let { "entry:$it" } ?: id
+
+internal data class Review(val ids: List<String>, val unavailable: Int, val picks: Map<String, List<String>>)
 
 internal fun reviewDownloads(
     items: List<Video>, selection: Set<String>?, states: Map<String, MediaState>, providers: List<String>,
 ): Review {
-    val missing = distinctMedia(items).filter {
-        (selection == null || it.id in selection) && it.mediaState(states) != MediaState.READY
-    }
+    val chosen = if (selection == null) items else items.filter { it.pickKey in selection }
+    val missing = distinctMedia(chosen).filter { it.mediaState(states) != MediaState.READY }
     val ids = missing.filter { mediaProvider(it.id) in providers }.map { it.id }
-    return Review(ids, missing.size - ids.size)
+    return Review(ids, missing.size - ids.size, chosen.groupBy({ it.id }, { it.pickKey }))
 }
 
 /** One selection per navigation entry. Only the review snapshots the submission order. */
@@ -100,7 +101,8 @@ internal class BatchModel : ViewModel() {
     }
 
     fun submit(api: Api, viewer: Viewer, downloads: ServerDownloads) {
-        val ids = review?.ids ?: return
+        val pending = review ?: return
+        val ids = pending.ids
         if (submitting || ids.isEmpty()) return
         submitting = true
         error = null
@@ -108,7 +110,8 @@ internal class BatchModel : ViewModel() {
             try {
                 api.queueBatch(viewer, ids) {
                     if (it.processed > progress.processed) {
-                        if (selecting) selected -= ids.subList(progress.processed, it.processed).toSet()
+                        if (selecting) selected -= ids.subList(progress.processed, it.processed)
+                            .flatMap { id -> pending.picks[id].orEmpty() }.toSet()
                         downloads.queueVersion++
                     }
                     progress = it
@@ -135,10 +138,12 @@ internal class BatchModel : ViewModel() {
 
 @Composable
 internal fun BatchActions(
-    model: BatchModel, tab: List<Video>? = null, channel: Boolean = false, load: suspend () -> List<Video>,
+    model: BatchModel, tab: List<Video>? = null, channel: Boolean = false,
+    playlist: Boolean = false, load: suspend () -> List<Video>,
 ) {
     val browser = LocalBrowser.current
-    if (!browser.viewer.canDownload) return
+    val viewer = browser.viewer
+    if (!viewer.canDownload && !(playlist && (viewer.canEditPlaylists || viewer.canSetStorage))) return
     val context = LocalContext.current
     LaunchedEffect(model.completed) {
         if (model.completed > 0) {
@@ -152,9 +157,10 @@ internal fun BatchActions(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             ActionIcon(Icons.Rounded.Close, R.string.end_selection, model::exit)
             Text(pluralStringResource(R.plurals.picked_count, model.selected.size, model.selected.size), Modifier.weight(1f))
-            IconButton(::prepare, enabled = model.selected.isNotEmpty()) {
+            if (viewer.canDownload) IconButton(::prepare, enabled = model.selected.isNotEmpty()) {
                 Icon(Icons.Rounded.Download, stringResource(R.string.download_picks))
             }
+            if (playlist) PlaylistSelection(model, load)
             if (tab != null) ActionIcon(Icons.Rounded.SelectAll, R.string.select_tab) {
                 model.selected += tab.map { it.id }
             }
@@ -162,7 +168,7 @@ internal fun BatchActions(
         }
     } else {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(::prepare) { Text(stringResource(R.string.download_all)) }
+            if (viewer.canDownload) FilledTonalButton(::prepare) { Text(stringResource(R.string.download_all)) }
             OutlinedButton({ model.selecting = true }) { Text(stringResource(R.string.select_videos)) }
         }
     }

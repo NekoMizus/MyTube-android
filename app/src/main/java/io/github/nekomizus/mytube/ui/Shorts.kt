@@ -96,7 +96,9 @@ private fun ShortPlayer(video: Video, multiple: Boolean, next: () -> Unit) {
     val browser = LocalBrowser.current
     val store = browser.activity
     val id = video.id
-    val model = viewModel<WatchModel> { WatchModel(browser.api, id, video, null, 0) }
+    val model = viewModel<WatchModel> {
+        WatchModel(browser.api, id, video, browser.viewer, browser.session.server.providers)
+    }
     val auto = multiple && browser.preferences.scroll
     var comments by remember { mutableStateOf(false) }
     val player = rememberPlayer(model, store) { if (auto && !comments) next() }

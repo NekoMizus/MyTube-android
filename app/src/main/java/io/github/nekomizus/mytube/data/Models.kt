@@ -1,13 +1,15 @@
 package io.github.nekomizus.mytube.data
 
 data class Server(val instance: Instance, val version: String, val signup: String, val providers: List<String>)
-data class Viewer(val id: Long, val username: String, val scopes: Set<String>, val permissions: Set<String>? = null) {
+data class Viewer(val id: Long, val username: String, val scopes: Set<String>, val permissions: Set<String>? = null,
+                  val admin: Boolean = false) {
     val fullSession get() = "session" in scopes
     val canWatch get() = "library:read" in scopes && permissions?.contains("watch") != false
     val canSearch get() = "search:remote" in scopes && permissions?.contains("download") != false
     val canDownload get() = "downloads:write" in scopes && permissions?.contains("download") != false
     val canComment get() = "comments:read" in scopes && permissions?.contains("comments") != false
-    val canEditPlaylists get() = "playlists:write" in scopes
+    val canEditPlaylists get() = canWatch && "playlists:write" in scopes
+    val canSetStorage get() = fullSession && admin && canWatch
 }
 
 data class Page<T>(val items: List<T>, val next: Int? = null, val playlist: Playlist? = null)
@@ -50,6 +52,13 @@ data class Playlist(
     val total: Int = 0,
     val editable: Boolean = false,
     val description: String? = null,
+    val source: String = "",
+    val creatorId: String? = null,
+    val views: Long? = null,
+    val revision: Long = -1,
+    val canSetDefault: Boolean = false,
+    val mine: String = "inherit",
+    val shared: String = "source",
 )
 
 data class Chapter(val title: String, val startMs: Long)

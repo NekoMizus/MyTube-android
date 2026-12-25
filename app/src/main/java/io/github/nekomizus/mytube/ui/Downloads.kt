@@ -27,7 +27,11 @@ internal fun DownloadRequest.label() = when (kind) {
         "playlists" -> R.string.get_playlists
         else -> R.string.refresh_profile
     }
-    "playlist" -> R.string.import_playlist
+    "playlist" -> when (action) {
+        "metadata" -> R.string.refresh_profile
+        "videos" -> R.string.refresh_videos
+        else -> R.string.import_playlist
+    }
     "metadata" -> R.string.refresh_profile
     "thumbnail" -> R.string.get_thumbnail
     "comments" -> R.string.get_comments
@@ -52,7 +56,8 @@ internal fun DownloadProgress() {
             val id = transfer.resultId
             when {
                 transfer.request.action == "add" && id != null -> browser.channel(id)
-                transfer.request.kind == "playlist" -> browser.playlist(id ?: transfer.request.target)
+                transfer.request.kind == "playlist" && transfer.request.action == "discover" ->
+                    browser.playlist(id ?: transfer.request.target)
                 else -> browser.message("$title · $done")
             }
         }

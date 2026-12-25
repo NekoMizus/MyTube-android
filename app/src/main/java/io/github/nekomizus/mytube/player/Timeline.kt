@@ -12,7 +12,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class EndMode(val label: String) { OFF("Off"), AUTO("Autoplay"), LOOP("Loop video") }
+enum class EndMode(val label: String) {
+    OFF("Off"), AUTO("Autoplay"), LOOP("Loop video"), REPEAT_LIST("Loop playlist");
+    val advances get() = this == AUTO || this == REPEAT_LIST
+}
 
 class SleepTimer {
     var remaining by mutableLongStateOf(0)

@@ -17,6 +17,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.data.Page
 import io.github.nekomizus.mytube.data.Playlist
+import io.github.nekomizus.mytube.data.Video
+import io.github.nekomizus.mytube.data.entry
+import io.github.nekomizus.mytube.data.sameOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -71,6 +74,15 @@ class Pager<T> : ViewModel() {
             try {
                 val result = load(offset)
                 ensureActive()
+                val header = result.playlist
+                if (offset > 0 && header != null) {
+                    // Personal custom orders can change without bumping the shared revision.
+                    val incoming = result.items.filterIsInstance<Video>().map { it.entry }.toSet()
+                    if (playlist?.sameOrder(header) == false || items.any { it is Video && it.entry in incoming }) {
+                        refresh()
+                        return@launch
+                    }
+                }
                 items = if (offset == 0) result.items else items + result.items
                 result.playlist?.let { playlist = it }
                 next = result.next?.takeIf { it > offset }

@@ -170,6 +170,221 @@ class ClientFlowTest {
         assertNull(store.load())
     }
 
+    @Test fun playlistChangesReloadConflictsAndKeepDuplicateEntriesAcrossPages() {
+        val orders = CopyOnWriteArrayList<JSONObject>()
+        val copied = CopyOnWriteArrayList<String>()
+        val storage = CopyOnWriteArrayList<String>()
+        val refreshes = CopyOnWriteArrayList<String>()
+        val media = "11111111111"
+        val row = """{"id":"$media","title":"Repeat","channel":{"name":"Studio"},"downloaded":false"""
+        val card = """{"id":"$media","title":"Repeat","local":false"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val response = MockResponse()
+                val revision = if (orders.isEmpty()) 1 else 2
+                val header = """"id":"ytPL1","title":"Demo queue","total":2,"revision":$revision,"source":"yt","can_set_default":true"""
+                return response.setBody(when (url.encodedPath.removePrefix("/api/v1/")) {
+                    "info" -> """{"server":"MyTube","version":"1.5","api_version":"v1","providers":["youtube"],"signup":"closed"}"""
+                    "auth/login" -> """{"token":"$token"}"""
+                    "auth/logout" -> return response.setResponseCode(204)
+                    "me" -> """{"id":1,"username":"admin","admin":true,"scopes":["library:read","session","playlists:write","downloads:write"]}"""
+                    "playlists" -> """{"items":[]}"""
+                    "downloads" -> {
+                        val body = JSONObject(request.body.readUtf8())
+                        refreshes.add(body.getString("action"))
+                        """{"cached":true,"result":{"id":"${body.getString("playlist_id")}"}}"""
+                    }
+                    "playlists/ytPL1" -> if (url.queryParameter("offset") == "0")
+                        """{$header,"items":[$row,"entry_id":7}],"pagination":{"offset":0,"more":true}}"""
+                        else """{$header,"items":[$row,"entry_id":9}]}"""
+                    "playlists/ytPL1/snapshot" -> """{$header,"shared_order":[7,9],"playback_order":[7,9],
+                        "items":[$card,"entry_id":7},$card,"entry_id":9}]}"""
+                    "playlists/ytPL1/order" -> {
+                        orders.add(JSONObject(request.body.readUtf8()))
+                        return response.setResponseCode(if (orders.size == 1) 409 else 204)
+                    }
+                    "me/playlists" -> """{"playlists":[{"id":"local-1","title":"Destination"}]}"""
+                    "playlists/local-1/items" -> {
+                        copied.add(JSONObject(request.body.readUtf8()).getJSONArray("video_ids").toString())
+                        """{"entry_ids":[31,32]}"""
+                    }
+                    "admin/storage/selection/options" -> """{"total":1,"current":0,"locations":[{"id":3,"label":"Archive"}]}"""
+                    "admin/storage/selection" -> {
+                        storage.add(JSONObject(request.body.readUtf8()).getJSONArray("video_ids").toString())
+                        """{"id":17}"""
+                    }
+                    "videos/$media" -> "$row}"
+                    "jobs/availability" -> """{"user":1,"videos":{}}"""
+                    else -> return response.setResponseCode(404)
+                })
+            }
+        }
+
+        fun icon(label: String) {
+            compose.waitUntil(5000) { compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription(label).performClick()
+        }
+        fun choose(label: String) {
+            waitFor(label)
+            tap(label)
+        }
+        enterAddress(server.port)
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("admin")
+        fields[1].performTextReplacement("test password")
+        fields[1].performImeAction()
+        choose("Playlists")
+        icon("Import playlist")
+        compose.onNode(hasSetTextAction()).performTextReplacement("https://youtube.com/playlist?list=PL1")
+        tap("Import playlist")
+        for (label in listOf("Update metadata", "Update video list")) {
+            icon("Playlist actions")
+            choose(label)
+            compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        }
+        assertEquals(listOf("discover", "metadata", "videos"), refreshes)
+        choose("Order")
+        icon("Move down from position 1")
+        waitFor("Custom order")
+        tap("Save order")
+        waitFor("This playlist changed. Review the latest order and make your changes again.")
+        waitFor("1 · Original position 1")
+        icon("Move up from position 2")
+        waitFor("1 · Original position 2")
+        compose.activityRule.scenario.recreate()
+        waitFor("Custom order")
+        tap("Save order")
+        waitFor("Play all")
+        assertEquals(listOf(1,2), orders.map { it.getInt("revision") })
+        assertTrue(orders.all { it.getString("scope") == "mine" && it.getJSONArray("entries").toString() == "[9,7]" })
+
+        choose("Select videos")
+        compose.onAllNodes(hasText("Repeat") and isToggleable())[0].performClick()
+        waitFor("1 selected")
+        compose.onAllNodes(hasText("Repeat") and isToggleable())[1].performClick()
+        waitFor("2 selected")
+        icon("Selection actions")
+        choose("Copy to playlist")
+        choose("Destination")
+        choose("Select videos")
+        assertEquals("""["$media","$media"]""", copied.single())
+        icon("Selection actions")
+        choose("Select all entries")
+        waitFor("2 selected")
+        icon("Selection actions")
+        choose("Set storage")
+        choose("Archive")
+        tap("Set storage")
+        choose("Play all")
+        assertEquals("""["$media"]""", storage.single())
+        waitFor("1 of 2")
+        choose("Skip")
+        waitFor("2 of 2")
+        waitFor("End of playlist")
+        icon("Previous in playlist")
+        waitFor("1 of 2")
+        icon("Playlist queue")
+        waitFor("Close queue")
+        compose.onAllNodes(hasText("Repeat") and hasAnyAncestor(isDialog()))[1].performClick()
+        waitFor("2 of 2")
+        icon("Back")
+        waitFor("Play all")
+        icon("Back")
+        waitFor("No playlists yet")
+        changeInstance()
+        confirmSignOut()
+    }
+
+    @Test fun autoplaySeesLatePagesAndLeavingAPendingDownloadKeepsTheNewEntry() = playAcrossPages(true)
+
+    @Test fun aReadOnlyTokenCanSkipButCannotDownloadTheNextEntry() = playAcrossPages(false)
+
+    private fun playAcrossPages(canDownload: Boolean) {
+        val opened = java.util.concurrent.CountDownLatch(1)
+        val status = java.util.concurrent.atomic.AtomicReference("running")
+        val downloads = CopyOnWriteArrayList<String>()
+        val first = """{"id":"first","title":"First","entry_id":7,"channel":{},"downloaded":true}"""
+        val second = """{"id":"second","title":"Second","entry_id":8,"channel":{},"downloaded":false}"""
+        val last = """{"id":"last","title":"Last","entry_id":9,"channel":{},"downloaded":false}"""
+        val header = """"id":"local-1","title":"Late pages","total":3,"revision":2"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val response = MockResponse()
+                val url = request.requestUrl!!
+                return response.setBody(when (url.encodedPath.removePrefix("/api/v1/")) {
+                    "info" -> """{"server":"MyTube","version":"1.5","api_version":"v1","providers":["youtube"],"signup":"closed"}"""
+                    "me" -> if (canDownload) """{"id":1,"username":"viewer","scopes":["library:read","downloads:write"]}"""
+                        else """{"id":1,"username":"viewer","scopes":["library:read"]}"""
+                    "videos" -> """{"items":[]}"""
+                    "playlists" -> """{"items":[{$header}]}"""
+                    "playlists/local-1" -> if (url.queryParameter("offset") == "0")
+                        """{$header,"items":[$first],"pagination":{"more":true,"offset":0}}"""
+                        else {
+                            // The player is already attached when the next occurrence becomes known.
+                            if (!opened.await(20, java.util.concurrent.TimeUnit.SECONDS)) return response.setResponseCode(408)
+                            """{$header,"items":[$second,$last]}"""
+                        }
+                    "videos/first" -> first
+                    "videos/second" -> second
+                    "videos/last" -> last
+                    "videos/first/playback" -> """{"sources":[{"url":"/api/v1/silence.wav"}]}"""
+                    "silence.wav" -> {
+                        opened.countDown()
+                        // One second of silent 8 kHz mono audio exercises the real Media3 end event.
+                        val pcm = okio.Buffer().writeUtf8("RIFF").writeIntLe(16036).writeUtf8("WAVEfmt ")
+                            .writeIntLe(16).writeShortLe(1).writeShortLe(1).writeIntLe(8000).writeIntLe(16000)
+                            .writeShortLe(2).writeShortLe(16).writeUtf8("data").writeIntLe(16000).write(ByteArray(16000))
+                        return response.setHeader("Content-Type", "audio/wav").setBody(pcm)
+                    }
+                    "jobs/availability" -> """{"user":1,"videos":{"second":"${status.get()}"}}"""
+                    "downloads" -> {
+                        downloads.add(JSONObject(request.body.readUtf8()).getString("video_id"))
+                        response.setResponseCode(202).setHeader("Retry-After", "1")
+                        """{"id":9}"""
+                    }
+                    "jobs/9" -> """{"id":9,"state":"done","kind":"video","video_id":"second","downloaded":true}"""
+                    else -> return response.setResponseCode(404)
+                })
+            }
+        }
+        enterAddress(server.port)
+        compose.onNodeWithText("Use app token").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("mt_" + "t".repeat(43))
+        compose.onNode(hasSetTextAction()).performImeAction()
+        waitFor("Playlists")
+        tap("Playlists")
+        waitFor("Late pages")
+        tap("Late pages")
+        waitFor("Play all")
+        tap("Play all")
+        waitFor("1 of 3")
+        compose.waitUntil(18000) { compose.onAllNodesWithText("2 of 3").fetchSemanticsNodes().isNotEmpty() }
+        if (canDownload) {
+            waitFor("Downloading to the server…")
+            assertTrue(downloads.isEmpty())
+            status.set("failed")
+            waitFor("Retry download")
+            tap("Retry download")
+            compose.waitUntil(5000) { downloads.isNotEmpty() }
+        } else {
+            waitFor("Ask someone with download access to add this video.")
+            compose.onNodeWithText("Download to server").assertDoesNotExist()
+        }
+        tap("Skip")
+        waitFor("3 of 3")
+        waitFor("End of playlist")
+        compose.activityRule.scenario.recreate()
+        waitFor("3 of 3")
+        assertEquals(if (canDownload) listOf("second") else emptyList(), downloads)
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Play all")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Late pages")
+        changeInstance()
+        confirmSignOut()
+    }
+
     @Test fun importsCreatorsAndStopsAfterTheAcceptedBatchPrefix() {
         val youtube = "UCaaaaaaaaaaaaaaaaaaaaaa"
         val nico = "https://www.nicovideo.jp/user/42"

@@ -240,11 +240,11 @@ internal fun VideoGrid(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-            itemsIndexed(pager.items, key = { index, video -> "${video.id}:${video.entryId}:$index" }) { index, video ->
+            itemsIndexed(pager.items, key = { index, video -> video.entryId ?: "${video.id}:$index" }) { _, video ->
                 val picks = batch?.takeIf { it.selecting }
-                VideoCard(video, compact, remove?.let { { it(video) } }, picks?.selected?.contains(video.id)) {
-                    if (picks != null) picks.toggle(video.id)
-                    else if (listId != null) browser.watch(video, listId, index)
+                VideoCard(video, compact, remove?.let { { it(video) } }, picks?.selected?.contains(video.pickKey)) {
+                    if (picks != null) picks.toggle(video.pickKey)
+                    else if (listId != null) browser.watch(video, listId)
                     else browser.openCard(video)
                 }
             }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
-class Preferences(activity: ActivityStore) {
+class Preferences(activity: ActivityStore, continuous: MutableState<Boolean> = mutableStateOf(false)) {
     private val prefs = activity.prefs
     private fun flag(name: String, default: Boolean = false) = object {
         private var value by mutableStateOf(prefs.getBoolean(name, default))
@@ -40,8 +40,14 @@ class Preferences(activity: ActivityStore) {
         private set
     var playlist by mutableStateOf(mode("playlistMode", if (prefs.getBoolean("playlist", true)) EndMode.AUTO else EndMode.OFF))
         private set
-    fun endMode(list: Boolean) = if (list) playlist else ordinary
+    var playAll by continuous
+    fun endMode(list: Boolean) = when {
+        !list -> ordinary
+        playAll && !playlist.advances -> EndMode.AUTO
+        else -> playlist
+    }
     fun setMode(list: Boolean, mode: EndMode) {
+        if (list) playAll = false
         if (list) playlist = mode else ordinary = mode
         prefs.edit { putString(if (list) "playlistMode" else "ordinaryMode", mode.name) }
     }

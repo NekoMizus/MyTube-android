@@ -11,11 +11,13 @@ class WatchModel(
     private val api: Api,
     private val requested: String,
     initial: Video?,
-    val listId: String?,
-    position: Int,
+    private val viewer: Viewer,
+    private val providers: List<String>,
+    val listId: String? = null,
+    val entryId: Long? = null,
     private val link: WatchLink? = null,
 ) : ViewModel() {
-    var video by mutableStateOf(initial)
+    var video by mutableStateOf(initial ?: listId?.let { Video(requested, requested, Channel(null, ""), false) })
         private set
     var playback by mutableStateOf<Playback?>(null)
         private set
@@ -24,8 +26,6 @@ class WatchModel(
     var error by mutableStateOf<Throwable?>(null)
         private set
     var jobState by mutableStateOf<String?>(null)
-        private set
-    var next by mutableStateOf<Video?>(null)
         private set
     var revision by mutableIntStateOf(0)
         private set
@@ -36,10 +36,8 @@ class WatchModel(
     val timeline = Timeline()
     private val accepted = mutableSetOf<String>()
     private var batch: kotlinx.coroutines.Job? = null
-    var playlistLoaded by mutableStateOf(listId == null)
-        private set
     var queueSize by mutableIntStateOf(1)
-    var resumeMs: Long? = link?.startMs
+    var resumeMs: Long? = link?.startMs ?: if (listId != null) 0L else null
     var recorded by mutableStateOf(false)
     var clipDraft = ""
     private var checkedClip = false
@@ -49,23 +47,12 @@ class WatchModel(
 
     init {
         load()
-        if (listId != null) viewModelScope.launch {
-            try {
-                val videos = api.playlist(listId, position).items
-                if (videos.firstOrNull()?.id == requested) next = videos.getOrNull(1)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // An unavailable playlist should not interrupt the current video.
-            } finally {
-                playlistLoaded = true
-            }
-        }
     }
 
     private fun load(download: Boolean = false, renew: Boolean = false) {
         if (loading) return
         loading = true
+        jobState = null
         error = null
         playbackFailed = false
         viewModelScope.launch {
@@ -91,6 +78,9 @@ class WatchModel(
                         video ?: Video(requested, requested, Channel(null, ""), false)
                     }
                 }
+                if (entryId != null && video?.downloaded == false && !download) {
+                    video = api.awaitPlaylistMedia(requireNotNull(video), viewer) { jobState = it }
+                }
                 val current = video ?: return@launch
                 if (current.downloaded) {
                     val links = api.playback(current.id)
@@ -105,7 +95,7 @@ class WatchModel(
             } catch (e: Exception) {
                 error = e
             } finally {
-                jobState = null
+                if (jobState != "failed") jobState = null
                 loading = false
             }
         }
@@ -149,7 +139,9 @@ class WatchModel(
         load()
     }
 
-    fun download() = load(download = true)
+    fun download() {
+        if (DownloadRequest("video", requested).allowed(viewer, providers)) load(download = true)
+    }
 
     fun retry() {
         renewed = false
