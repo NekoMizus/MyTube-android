@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -18,6 +19,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.nekomizus.mytube.R
+import io.github.nekomizus.mytube.BuildConfig
+import kotlinx.coroutines.launch
+import android.os.Build
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.nekomizus.mytube.UploadAlerts
 import io.github.nekomizus.mytube.data.*
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -112,6 +122,66 @@ private fun Sessions() {
 }
 
 @Composable
+private fun NotificationOption(key: String) {
+    val context = LocalContext.current
+    var enabled by remember(key) { mutableStateOf(UploadAlerts.enabled(context, key)) }
+    var blocked by rememberSaveable { mutableStateOf(false) }
+    fun enable() {
+        enabled = UploadAlerts.enable(context, key)
+        blocked = !enabled
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) enable() else blocked = true
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        enabled = UploadAlerts.enabled(context, key)
+        if (enabled && !UploadAlerts.allowed(context)) {
+            UploadAlerts.stop(context, key)
+            enabled = false
+            blocked = true
+        }
+    }
+    Toggle("Upload notifications", enabled) {
+        if (!it) {
+            UploadAlerts.stop(context, key)
+            enabled = false
+        } else if (Build.VERSION.SDK_INT >= 33 && !UploadAlerts.allowed(context)) {
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else enable()
+    }
+    Text(if (blocked) "Allow notifications in Android settings, then try again."
+        else "Periodically check for uploads from channels with the bell turned on.",
+        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun UpdateCheck() {
+    val version = BuildConfig.VERSION_NAME
+    val browser = LocalBrowser.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+        Text("MyTube $version" + if (BuildConfig.DEBUG) " (debug)" else "")
+        if (result.isNotEmpty()) Text(result, style = MaterialTheme.typography.bodyMedium)
+        FlowRow {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    result = checkRelease(version)
+                    busy = false
+                }
+            }) { Text(if (busy) "Checking…" else "Check for updates") }
+            TextButton({
+                try { uri.openUri(RELEASE_PAGE) }
+                catch (_: IllegalArgumentException) { browser.message("No browser available") }
+            }) { Text("Open releases") }
+        }
+    }
+}
+
+@Composable
 fun SettingsScreen(signOut: (Boolean) -> Unit) {
     val browser = LocalBrowser.current
     val prefs = browser.preferences
@@ -136,6 +206,11 @@ fun SettingsScreen(signOut: (Boolean) -> Unit) {
                 } else Text("Sign in with a password for sync, recommendations and alerts.", Modifier.padding(16.dp))
             }
             managementLinks(browser.viewer)
+            item {
+                Heading("Device")
+                browser.session.alertKey?.let { NotificationOption(it) }
+                UpdateCheck()
+            }
             item {
                 Heading("Appearance")
                 Toggle("Use device theme", prefs.system) { prefs.system = it }

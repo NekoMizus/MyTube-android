@@ -174,6 +174,7 @@ fun PlayerSurface(
         modifier = modifier,
         factory = { context ->
             PlayerView(context).apply {
+                if (interactive) enableSeeking { timeline?.cancel() }
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 setShowPreviousButton(false)
                 setShowNextButton(false)

@@ -94,7 +94,7 @@ fun ChannelScreen(id: String) {
             directory?.refresh()
         }, Modifier.fillMaxSize()) {
             key(tab, source?.id, sort) {
-                LazyVerticalGrid(GridCells.Adaptive(324.dp), contentPadding = PaddingValues(12.dp),
+                LazyVerticalGrid(videoColumns(), contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     item(span = { GridItemSpan(maxLineSpan) }) {

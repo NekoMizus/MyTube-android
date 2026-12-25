@@ -1,6 +1,8 @@
 package io.github.nekomizus.mytube
 
 import android.os.Bundle
+import android.content.Intent
+import io.github.nekomizus.mytube.data.IncomingLink
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.os.Build
@@ -37,8 +39,14 @@ class MainActivity : ComponentActivity() {
 
     private val session by viewModels<SessionModel>()
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        IncomingLink.from(intent)?.let { session.incoming = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) session.incoming = IncomingLink.from(intent)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 26) {
             floating = isInPictureInPictureMode
@@ -50,7 +58,7 @@ class MainActivity : ComponentActivity() {
                     val state by session.state.collectAsStateWithLifecycle()
                     when (val current = state) {
                         is SessionState.Online -> androidx.compose.runtime.key(current.viewer) {
-                            LibraryApp(current, session::signOut)
+                            LibraryApp(current, session::signOut, session.incoming) { session.incoming = null }
                         }
                         else -> ConnectionScreen(state, session)
                     }

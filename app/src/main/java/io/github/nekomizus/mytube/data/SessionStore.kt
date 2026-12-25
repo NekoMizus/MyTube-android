@@ -10,12 +10,21 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class Login(val instance: Instance, val token: String)
+class Login(
+    val instance: Instance, val token: String, val owner: Long? = null,
+    val session: String = UUID.randomUUID().toString(),
+) {
+    // A new sign-in never inherits device files or work, even for the same user.
+    val deviceKey = owner?.let {
+        UUID.nameUUIDFromBytes("$session:$it:${instance.address}".encodeToByteArray()).toString()
+    }
+}
 
 /** This record binds the token and its destination together. No password ever enters the store. */
 class SessionStore(context: Context) {
@@ -47,7 +56,8 @@ class SessionStore(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
         val data = JSONObject(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
-        return Login(Instance.parse(data.getString("address")), data.getString("token"))
+        return Login(Instance.parse(data.getString("address")), data.getString("token"),
+            data.count("owner"), data.text("session") ?: UUID.randomUUID().toString())
     }
 
     fun save(login: Login) {
@@ -55,6 +65,7 @@ class SessionStore(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, key())
         check(cipher.iv.size == 12)
         val data = JSONObject().put("address", login.instance.address).put("token", login.token)
+            .put("owner", login.owner).put("session", login.session)
         val bytes = cipher.iv + cipher.doFinal(data.toString().encodeToByteArray())
         val output = file.startWrite()
         try {

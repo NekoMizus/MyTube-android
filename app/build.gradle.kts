@@ -17,7 +17,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -45,6 +48,8 @@ dependencies {
     testImplementation(bom)
     androidTestImplementation(bom)
     implementation("androidx.activity:activity-compose:1.12.4")
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
+    implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.foundation:foundation")

@@ -53,6 +53,30 @@ While playing a video, test Back, expanding and closing the miniplayer,
 picture in picture, and locking the phone with background audio both off
 and on. Check that signing out stops playback.
 
+## Device integration checks
+
+- Save a video and stop the app. Disconnect the test server, restart,
+  play the copy and delete it. Test cancellation and an expired media
+  ticket. Check that changing accounts removes access to the old files.
+- Enable a channel bell and opt into upload notifications. Test both
+  permission choices. WorkManager polls `GET /notifications/inbox`
+  using a saved password session. Verify repeated polls leave the read
+  count unchanged and only notify once per upload. Immediate push would
+  need a separate delivery service.
+- Share a text link before signing in and open another while playing.
+  Check a wrong port and a missing proxy prefix. The manifest declares
+  unverified web intents for third-party hosts. Only enable verified
+  App Links for a domain publishing Digital Asset Links for the signed
+  package. Use text sharing for user-configured hosts.
+- Rotate and resize the app during Watch. Try both double-tap directions,
+  the accessible ten-second buttons and Shorts likes. On a Play services
+  device, select a real Cast receiver, seek and disconnect. The default
+  media receiver needs direct access to signed media and byte ranges.
+  Check a blocked server, ticket renewal and an unsupported codec.
+- Check Settings with and without network access. Stable releases use
+  `vMAJOR.MINOR.PATCH` tags in the Android repository. Checks use its
+  public GitHub releases API without MyTube authentication.
+
 ## Build the manual
 
 Use a Python 3.12 virtual environment and run these commands at the

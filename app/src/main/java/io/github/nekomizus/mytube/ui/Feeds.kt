@@ -143,7 +143,7 @@ fun Recommendations() {
     val window = pageWindow(feed.regular.size, order, unwatched, active)
     val grid = key(active, order, unwatched) { rememberLazyGridState() }
     PullToRefreshBox(list.refreshing, { browser.refreshBrowsing(); list.refresh() }, Modifier.fillMaxSize()) {
-        LazyVerticalGrid(GridCells.Adaptive(324.dp), state = grid, contentPadding = PaddingValues(12.dp),
+        LazyVerticalGrid(videoColumns(), state = grid, contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val labels = mapOf(HomeOrder.RANKED to R.string.ranked, HomeOrder.UPLOAD_DATE to R.string.upload_date,

@@ -45,7 +45,9 @@ class ClientFlowTest {
         tap("You")
         waitFor("History")
         compose.waitUntil(10000) { compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().size == 1 }
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Change instance"))
+        // Bring the whole account section above the bottom bar and any transient messages.
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Sign out"))
+        compose.onNodeWithText("Sign out").performScrollTo()
         tap("Change instance")
     }
 

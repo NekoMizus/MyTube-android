@@ -1,9 +1,14 @@
 package io.github.nekomizus.mytube
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.nekomizus.mytube.data.Api
+import io.github.nekomizus.mytube.data.DeviceFiles
+import io.github.nekomizus.mytube.data.IncomingLink
 import io.github.nekomizus.mytube.data.ApiError
 import io.github.nekomizus.mytube.data.Instance
 import io.github.nekomizus.mytube.data.Login
@@ -20,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.io.IOException
 
 sealed interface SessionState {
     data object Starting : SessionState
@@ -31,6 +38,8 @@ sealed interface SessionState {
     class Online(val server: Server, val viewer: Viewer, val api: Api, val notice: String?,
                  private val scope: kotlinx.coroutines.CoroutineScope,
                  changed: (Viewer) -> Unit, private val signedOut: () -> Unit) : SessionState {
+        internal var device: DeviceDownloads? = null
+        internal var alertKey: String? = null
         internal val access = SettingsAccess(api, viewer, changed)
         // Sign-out returns directly to the same instance, without a new /info request.
         internal var signup = server.signup
@@ -48,6 +57,10 @@ sealed interface SessionState {
 }
 
 class SessionModel(private val app: Application) : AndroidViewModel(app) {
+    internal var incoming by mutableStateOf<IncomingLink?>(null)
+    private val copies = File(app.noBackupFilesDir, "offline")
+    internal var device: DeviceDownloads? = null
+        private set
     private val store = SessionStore(app)
     private val mutable = MutableStateFlow<SessionState>(SessionState.Starting)
     val state = mutable.asStateFlow()
@@ -68,7 +81,12 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             login = saved
+            device = null
+            withContext(Dispatchers.IO) {
+                copies.listFiles()?.filter { it.name != saved?.deviceKey }?.forEach { it.deleteRecursively() }
+            }
             if (saved == null) {
+                UploadAlerts.stop(app)
                 mutable.value = SessionState.Setup(store.recent.firstOrNull().orEmpty(), recent = store.recent)
                 return@launch
             }
@@ -82,6 +100,7 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
                     forget()
                     mutable.value = SessionState.Setup(saved.instance.address, app.message(e), recent = store.recent)
                 } else {
+                    if (e is IOException && (e !is ApiError || e.status >= 500)) device = openDevice(saved, null)
                     mutable.value = SessionState.Disconnected(saved.instance.address, app.message(e))
                 }
             }
@@ -156,40 +175,65 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
         val api = Api(server.instance, candidate.token) {
             viewModelScope.launch {
                 // A late response from an old server cannot log out the new account.
-                if (login === candidate) endSession(apiOwner = mutable.value as? SessionState.Online,
+                if (login?.session == candidate.session) endSession(apiOwner = mutable.value as? SessionState.Online,
                     message = R.string.error_expired)
             }
         }
         val viewer = api.me()
-        val remembered = !persist || withContext(Dispatchers.IO) {
+        val verified = Login(candidate.instance, candidate.token, viewer.id, candidate.session)
+        val remembered = (!persist && candidate.owner == viewer.id) || withContext(Dispatchers.IO) {
             try {
-                store.save(candidate)
+                store.save(verified)
                 true
             } catch (_: Exception) {
                 store.clear()
                 false
             }
         }
-        login = candidate
+        login = verified
+        if (remembered && viewer.canWatch && viewer.canDownload) device = openDevice(verified, api)
+        else withContext(Dispatchers.IO) { copies.deleteRecursively() }
         val notice = when {
             !remembered -> app.getString(R.string.error_storage)
             restored -> app.getString(R.string.account_restored)
             else -> null
         }
-        online(server, viewer, api, notice)
+        online(server, viewer, api, notice, verified.deviceKey.takeIf { remembered })
     }
 
-    private fun online(server: Server, viewer: Viewer, api: Api, notice: String?) {
+    private suspend fun openDevice(saved: Login, api: Api?): DeviceDownloads? {
+        val files = DeviceFiles(copies, saved.deviceKey ?: return null)
+        val videos = withContext(Dispatchers.IO) { files.read() }
+        return DeviceDownloads(files, viewModelScope, api, videos)
+    }
+
+    private fun online(server: Server, viewer: Viewer, api: Api, notice: String?, key: String?) {
         lateinit var owner: SessionState.Online
         owner = SessionState.Online(server, viewer, api, notice, viewModelScope, changed = { current ->
             if (mutable.value === owner) {
                 if (current.id != viewer.id || current.fullSession != viewer.fullSession) endSession(owner, R.string.error_expired)
                 else {
                     owner.downloads.close()
-                    online(owner.signInServer, current, api, app.getString(R.string.access_changed))
+                    val allowed = current.canWatch && current.canDownload && key != null
+                    if (allowed == (device != null)) {
+                        online(owner.signInServer, current, api, app.getString(R.string.access_changed), key)
+                    } else {
+                        mutable.value = SessionState.Starting
+                        viewModelScope.launch {
+                            device?.close()
+                            device = if (allowed) openDevice(requireNotNull(login), api) else {
+                                withContext(Dispatchers.IO) { copies.deleteRecursively() }
+                                null
+                            }
+                            online(owner.signInServer, current, api, app.getString(R.string.access_changed), key)
+                        }
+                    }
                 }
             }
         }, signedOut = { endSession(owner, R.string.password_changed) })
+        owner.device = device
+        owner.alertKey = key.takeIf { viewer.fullSession && viewer.canWatch }
+        if (owner.alertKey == null) UploadAlerts.stop(app)
         mutable.value = owner
     }
 
@@ -204,8 +248,14 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun forget() {
+        UploadAlerts.stop(app)
         login = null
-        withContext(Dispatchers.IO) { store.clear() }
+        device?.close()
+        device = null
+        withContext(Dispatchers.IO) {
+            store.clear()
+            copies.deleteRecursively()
+        }
     }
 
     private suspend fun revoke(saved: Login): Boolean = withTimeoutOrNull(5000) {

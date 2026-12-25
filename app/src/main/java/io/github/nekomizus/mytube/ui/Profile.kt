@@ -75,6 +75,12 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
                 items(Collection.entries) { collection ->
                     Option(collection.label, collection.icon) { browser.open("collection/${collection.name}") }
                 }
+                if (browser.session.device != null) item {
+                    Option(R.string.on_device, Icons.Outlined.PhoneAndroid) {
+                        browser.playing = null
+                        browser.open("device")
+                    }
+                }
                 item { Option(R.string.queue, Icons.Outlined.DownloadDone) { browser.open("downloaded") } }
                 if (viewer.canDownload) item {
                     Option(R.string.queue_title, Icons.Outlined.FileDownload) { browser.open("downloads") }

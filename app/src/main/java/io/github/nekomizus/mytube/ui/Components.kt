@@ -113,7 +113,16 @@ fun EmptyState(
 fun Confirm(title: Int, description: Int, confirm: Int, dismiss: () -> Unit, accept: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss, title = { Text(stringResource(title)) },
-        text = { Text(stringResource(description)) },
+        text = {
+            Column {
+                Text(stringResource(description))
+                if (confirm == R.string.sign_out) LocalBrowser.current.session.device?.let {
+                    if (it.saved.isNotEmpty() || it.transfers.isNotEmpty()) {
+                        Text("This also removes videos saved on this device.", Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        },
         confirmButton = { TextButton(accept) { Text(stringResource(confirm)) } },
         dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.cancel)) } },
     )

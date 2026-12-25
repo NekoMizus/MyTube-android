@@ -42,6 +42,14 @@ import io.github.nekomizus.mytube.data.Instance
 
 @Composable
 fun ConnectionScreen(state: SessionState, model: SessionModel) {
+    var offline by rememberSaveable(state) { mutableStateOf(false) }
+    val device = model.device
+    if (state is SessionState.Disconnected && offline && device != null) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            DeviceScreen(device) { offline = false }
+        }
+        return
+    }
     val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val compact = height < 720.dp
     Box(
@@ -61,7 +69,13 @@ fun ConnectionScreen(state: SessionState, model: SessionModel) {
                     Brand()
                     Heading(R.string.server_unavailable, state.address)
                     Notice(state.error)
+                    if (device?.saved?.isNotEmpty() == true) {
+                        MainButton(R.string.on_device, false, action = { offline = true })
+                    }
                     MainButton(R.string.retry, false, action = model::restore)
+                    if (device?.saved?.isNotEmpty() == true) {
+                        Text("Changing instances removes videos saved on this device.", style = MaterialTheme.typography.bodySmall)
+                    }
                     TextButton({ model.signOut(true) }, Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.edit_instance))
                     }

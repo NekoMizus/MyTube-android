@@ -238,6 +238,10 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
     }
 }
 
+// GridCells measures the actual pane after rail, insets and padding.
+internal fun videoColumns(compact: Boolean = false) =
+    GridCells.Adaptive(if (compact) 360.dp else 272.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VideoGrid(
@@ -249,7 +253,7 @@ internal fun VideoGrid(
     val window = if (snapshot) pageWindow(pager.items.size) else null
     PullToRefreshBox(pager.refreshing, { browser.refreshBrowsing(); pager.refresh() }, modifier) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(if (compact) 448.dp else 324.dp),
+            columns = videoColumns(compact),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 20.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),

@@ -183,4 +183,7 @@
     <string name="transcript">Transcript</string>
     <string name="delete_clip">Delete clip</string>
     <string name="delete_clip_prompt">Delete this clip and disable its shared link?</string>
+    <string name="seek_forward">+10 s</string>
+    <string name="seek_back">−10 s</string>
+    <string name="on_device">Saved on device</string>
 </resources>

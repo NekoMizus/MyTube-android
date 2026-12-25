@@ -134,6 +134,10 @@ private fun WatchContent(model: WatchModel, queue: Pager<Video>?, tabs: Boolean)
         value = emptyList()
         if (video?.downloaded == true) optional { value = browser.api.sponsors(video.id, prefs.sponsors) }
     }
+    var casting by remember { mutableStateOf(false) }
+    if (casting && player != null && video != null) {
+        CastDialog(player, video.id, model.quality) { casting = false }
+    }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     LaunchedEffect(timeline.countdown != null) { if (timeline.countdown != null) panel = null }
     fun leave() {
@@ -193,10 +197,13 @@ private fun WatchContent(model: WatchModel, queue: Pager<Video>?, tabs: Boolean)
     } }
     BoxWithConstraints(if (full) overlay.background(Color.Black)
         else overlay.background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
-        val wide = maxWidth > maxHeight || maxWidth >= 760.dp
+        // Avoid unusably narrow detail panes in split screen.
+        val wide = maxWidth >= 580.dp && (maxWidth > maxHeight ||
+            maxWidth >= 840.dp && maxHeight < maxWidth * 1.1f)
+        val detailsWidth = (maxWidth * .4f).coerceIn(300.dp, 520.dp)
         val playing = when {
             full -> Modifier.fillMaxSize()
-            wide -> Modifier.fillMaxWidth(.57f).fillMaxHeight()
+            wide -> Modifier.width(maxWidth - detailsWidth).fillMaxHeight()
             else -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
         }
         Box(playing.background(Color.Black), contentAlignment = Alignment.Center) {
@@ -228,6 +235,9 @@ private fun WatchContent(model: WatchModel, queue: Pager<Video>?, tabs: Boolean)
                     Surface(color = Color.Black.copy(.52f), contentColor = Color.White, shape = CircleShape) {
                         IconButton({ panel = Panel.TOOLS }) { Icon(Icons.Outlined.Tune, "Playback tools") }
                     }
+                    Surface(color = Color.Black.copy(.52f), contentColor = Color.White, shape = CircleShape) {
+                        IconButton({ casting = true }) { Icon(Icons.Outlined.Cast, "Cast") }
+                    }
                     FloatingButton(player)
                     if (!full) Surface(color = Color.Black.copy(.52f), contentColor = Color.White, shape = CircleShape) {
                         IconButton({ browser.playing = null }) { Icon(Icons.Rounded.Close, "Close video") }
@@ -241,7 +251,7 @@ private fun WatchContent(model: WatchModel, queue: Pager<Video>?, tabs: Boolean)
             }
         }
         if (!full && video != null) {
-            val details = if (wide) Modifier.fillMaxWidth(.43f).fillMaxHeight().align(Alignment.CenterEnd)
+            val details = if (wide) Modifier.width(detailsWidth).fillMaxHeight().align(Alignment.CenterEnd)
                 else Modifier.fillMaxSize().padding(top = maxWidth * 9f / 16f)
             detailsState.SaveableStateProvider("details") {
                 WatchDetails(model, video, player, details, related, queue, cursor) { panel = it }
@@ -363,8 +373,10 @@ private fun WatchDetails(
                         )
                     } else Text(stringResource(R.string.no_download_access))
                 }
-                if (video.downloaded) Actions(model, id, show) { adding = true }
-                else WatchAction(Icons.Outlined.WatchLater, stringResource(
+                if (video.downloaded) {
+                    browser.session.device?.let { DeviceAction(it, video, model.quality) }
+                    Actions(model, id, show) { adding = true }
+                } else WatchAction(Icons.Outlined.WatchLater, stringResource(
                     if (id in browser.activity.saved) R.string.remove_later else R.string.save_later
                 )) { browser.activity.toggleSaved(id, video) }
                 if (viewer.fullSession) WatchAction(Icons.Outlined.ContentCopy, stringResource(R.string.duplicate_action)) {

@@ -1,5 +1,6 @@
 package io.github.nekomizus.mytube.data
 
+import android.content.Intent
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private val youtubeId = Regex("[A-Za-z0-9_-]{11}")
@@ -7,6 +8,8 @@ private val nicoId = Regex("(?:[a-z]{2})?[0-9]{1,18}")
 
 /** Extract a catalog ID locally. Never request a pasted URL or forward its tracking parameters. */
 fun Instance.videoId(link: String): String? {
+    if (link.any { it.isWhitespace() || it.isISOControl() } ||
+        !link.startsWith("https://", true) && !link.startsWith("http://", true)) return null
     val url = link.toHttpUrlOrNull() ?: return null
     if (url.username.isNotEmpty() || url.password.isNotEmpty() || '\\' in link) return null
     val path = url.encodedPath.trimEnd('/')
@@ -25,6 +28,7 @@ fun Instance.videoId(link: String): String? {
                 else -> null
             }
         }
+        url.port != okhttp3.HttpUrl.defaultPort(url.scheme) -> null
         url.host == "youtu.be" -> youtube(path.removePrefix("/"))
         url.host in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com") -> when {
             path == "/watch" -> youtube(url.queryParameter("v"))
@@ -53,3 +57,25 @@ fun Instance.watchLink(link: String): WatchLink? {
 fun Instance.shareLink(id: String, clip: String? = null, startMs: Long? = null): String =
     root.newBuilder().addPathSegment("watch").build()
         .query("v" to id, "clip" to clip, "t" to startMs?.div(1000)).toString()
+
+/** Keep the candidate inert until the signed-in installation can validate it. */
+class IncomingLink private constructor(private val url: String?) {
+    fun resolve(instance: Instance) = url?.let(instance::watchLink)
+
+    companion object {
+        private val sharedUrl = Regex("""(?i)(?:^|\s)(https?://\S+)""")
+
+        fun from(intent: Intent): IncomingLink? {
+            val candidate = when (intent.action) {
+                Intent.ACTION_VIEW -> intent.dataString
+                Intent.ACTION_SEND -> {
+                    val text = intent.takeIf { it.type == "text/plain" }
+                        ?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                    if (text.length > 8192) null else sharedUrl.findAll(text).singleOrNull()?.groupValues?.get(1)
+                }
+                else -> return null
+            }
+            return IncomingLink(candidate?.takeIf { it.length <= 4096 })
+        }
+    }
+}

@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,7 +160,10 @@ class Browser(
 val LocalBrowser = staticCompositionLocalOf<Browser> { error("Missing signed-in session") }
 
 @Composable
-fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
+fun LibraryApp(
+    session: SessionState.Online, signOut: (Boolean) -> Unit,
+    incoming: IncomingLink?, consume: () -> Unit,
+) {
     val context = LocalContext.current.applicationContext
     val nav = rememberNavController()
     val snack = remember { SnackbarHostState() }
@@ -176,10 +181,37 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
     }
     DisposableEffect(browser) { onDispose { browser.images.shutdown() } }
     LaunchedEffect(session) { session.notice?.let(browser::message) }
+    LaunchedEffect(browser, incoming) {
+        val link = incoming?.resolve(browser.api.instance)
+        if (incoming != null) {
+            consume()
+            when {
+                link == null -> browser.message("Unsupported video link for this instance")
+                !session.viewer.canWatch -> browser.message(context.getString(R.string.error_watch))
+                else -> {
+                    if (nav.currentDestination?.route == "device") nav.popBackStack()
+                    browser.watch(link)
+                }
+            }
+        }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val selected = tabs.firstOrNull { it.route == route }
     val shorts = route?.startsWith("shorts") == true
+    val size = LocalWindowInfo.current.containerSize
+    val rail = with(LocalDensity.current) { size.width.toDp() >= 680.dp && size.height.toDp() >= 440.dp }
+    val showTabs = !shorts && selected != null && session.viewer.canWatch
+    fun select(tab: Tab) {
+        if (tab != selected) snack.currentSnackbarData?.dismiss()
+        browser.timeline?.cancel()
+        if (tab.route == "shorts") browser.shorts()
+        else if (tab != selected) nav.navigate(tab.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     AccountUpdates(browser)
     val preferences = browser.preferences
     val covered = browser.playing != null && !browser.mini
@@ -190,7 +222,7 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                 contentWindowInsets = if (shorts) WindowInsets(0) else WindowInsets.safeDrawing,
                 snackbarHost = { if (!covered) SnackbarHost(snack, Modifier.padding(bottom = if (browser.playing == null) 0.dp else 78.dp)) },
                 bottomBar = {
-                    if (!shorts && selected != null && session.viewer.canWatch) {
+                    if (showTabs && !rail) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp,
@@ -205,46 +237,50 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                                         indicatorColor = Gold, selectedIconColor = Ink,
                                         selectedTextColor = MaterialTheme.colorScheme.onSurface,
                                     ),
-                                    onClick = {
-                                        browser.timeline?.cancel()
-                                        if (tab.route == "shorts") browser.shorts()
-                                        else if (tab != selected) nav.navigate(tab.route) {
-                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
+                                    onClick = { select(tab) },
                                 )
                             }
                         }
                     }
                 },
             ) { padding ->
-                NavHost(
-                    nav, startDestination = if (session.viewer.canWatch) "home" else "you",
-                    modifier = Modifier.padding(padding).consumeWindowInsets(padding)
-                        .padding(bottom = if (browser.mini && browser.playing != null) 78.dp else 0.dp),
-                ) {
-                    composable("home") { HomeScreen() }
-                    composable("search") { SearchScreen() }
-                    composable("channels") { ChannelsScreen() }
-                    composable("channel/{id}") { ChannelScreen(it.arguments!!.getString("id")!!) }
-                    composable("playlists") { PlaylistsScreen() }
-                    composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!) }
-                    composable("you") { ProfileScreen(signOut) }
-                    composable("clips") { ClipsScreen() }
-                    composable("downloaded") { DownloadedScreen() }
-                    composable("downloads") { DownloadsScreen() }
-                    composable("collection/{name}") { CollectionScreen(Collection.valueOf(it.arguments!!.getString("name")!!)) }
-                    composable("settings") { SettingsScreen(signOut) }
-                    Section.entries.forEach { section ->
-                        composable("settings/${section.name}") { ManagementScreen(section) }
+                Row(Modifier.padding(padding).consumeWindowInsets(padding)
+                    .padding(bottom = if (browser.mini && browser.playing != null) 78.dp else 0.dp)) {
+                    if (showTabs && rail) NavigationRail(windowInsets = WindowInsets(0)) {
+                        tabs.forEach { tab ->
+                            NavigationRailItem(
+                                selected = tab == selected, onClick = { select(tab) },
+                                icon = { Icon(tab.icon, null) },
+                                label = { Text(stringResource(tab.title), maxLines = 1) },
+                                colors = NavigationRailItemDefaults.colors(indicatorColor = Gold, selectedIconColor = Ink),
+                            )
+                        }
                     }
-                    composable("preferences") { RecommendationSettings() }
-                    composable("inbox") { InboxScreen() }
-                    composable("uploads") { UploadsScreen() }
-                    composable("shorts") { ShortsScreen(null) }
-                    composable("shorts/{id}") { ShortsScreen(it.arguments!!.getString("id")) }
+                    NavHost(nav, startDestination = if (session.viewer.canWatch) "home" else "you") {
+                        composable("home") { HomeScreen() }
+                        composable("search") { SearchScreen() }
+                        composable("channels") { ChannelsScreen() }
+                        composable("channel/{id}") { ChannelScreen(it.arguments!!.getString("id")!!) }
+                        composable("playlists") { PlaylistsScreen() }
+                        composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!) }
+                        composable("you") { ProfileScreen(signOut) }
+                        composable("clips") { ClipsScreen() }
+                        composable("downloaded") { DownloadedScreen() }
+                        composable("device") {
+                            session.device?.let { DeviceScreen(it, browser::back) }
+                        }
+                        composable("downloads") { DownloadsScreen() }
+                        composable("collection/{name}") { CollectionScreen(Collection.valueOf(it.arguments!!.getString("name")!!)) }
+                        composable("settings") { SettingsScreen(signOut) }
+                        Section.entries.forEach { section ->
+                            composable("settings/${section.name}") { ManagementScreen(section) }
+                        }
+                        composable("preferences") { RecommendationSettings() }
+                        composable("inbox") { InboxScreen() }
+                        composable("uploads") { UploadsScreen() }
+                        composable("shorts") { ShortsScreen(null) }
+                        composable("shorts/{id}") { ShortsScreen(it.arguments!!.getString("id")) }
+                    }
                 }
             }
             browser.playing?.let { target ->
@@ -264,7 +300,7 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                 key(target) {
                     val link = WatchLink(parts.first(), uri.getQueryParameter("clip"),
                         uri.getQueryParameter("startMs")?.toLongOrNull())
-                    WatchScreen(link, list, parts.getOrNull(2)?.toLongOrNull(), queue, selected != null)
+                    WatchScreen(link, list, parts.getOrNull(2)?.toLongOrNull(), queue, showTabs && !rail)
                 }
             }
             DownloadProgress()

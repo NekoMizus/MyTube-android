@@ -33,6 +33,14 @@ server. Open the bell on Home or Channels to see recent uploads and mark
 alerts read. The app checks for new alerts while visible. Alerts,
 recommendation controls and sync require a password session.
 
+For Android notifications, turn on **You → Settings → Device → Upload
+notifications**. Allow notifications when asked. If Android blocks them,
+allow MyTube notifications in system settings and try the switch again.
+Android schedules checks about every 15 minutes with a network connection.
+Battery restrictions can delay them. Checking leaves alerts unread until
+you open the inbox. Tap a notification to open the newest video.
+Signing out turns off background checks.
+
 ## Search
 
 **Local** searches your library. If your account allows remote search,
@@ -40,6 +48,12 @@ select **YouTube** or **Nico** to see that provider’s results. Each source
 keeps its results while you switch. Paste a video or channel link from
 your instance, YouTube or Nico to open it directly on your server.
 A missing video still needs a separate download request.
+
+You can also share a single YouTube, Nico or matching MyTube video link
+to MyTube as text. Sign in if prompted. The link opens on your configured
+server. Links from your own instance must match its scheme, host, port
+and proxy path. Android may open YouTube and Nico links in a browser or
+their own apps. Use **Share** if MyTube is missing from the chooser.
 
 With a password session, use **Layout** in Search or **You → Settings →
 Search**. Your choice applies across clients.
@@ -54,7 +68,10 @@ Search**. Your choice applies across clients.
 ## Watch a video
 
 Tap a video to start playback. Tap the player for playback controls and
-fullscreen. Scroll the row below the channel to change quality or
+fullscreen. Double-tap the left or right half to go back or forward
+ten seconds. The player also has rewind and forward buttons. On wide
+windows the tabs move to the side and details can appear beside the
+player. Scroll the row below the channel to change quality or
 select an audio track. Captions, chapters and downloaded comments appear when available.
 Press Back to leave fullscreen. Back on the watch page minimizes the
 video so you can keep browsing. Tap the miniplayer to expand it or **×**
@@ -65,6 +82,20 @@ the player to float the video over another app. To keep listening when
 the phone locks, turn on **You → Settings → Play audio in the background**.
 Use the media notification or lock screen to pause and resume. Background
 audio starts off. Removing MyTube from Recents stops playback.
+
+## Cast to a TV
+
+Tap the video, then **Cast**. Select a trusted receiver on the same
+network. Use the dialog to pause, play, seek or **Disconnect** to return
+to the phone at the TV’s position. Closing the dialog ends casting.
+
+Casting requires Google Play services and a receiver that can reach the
+server directly. Use a LAN address or public HTTPS URL that the TV can
+resolve and trust. USB forwarding and phone loopback addresses won't
+work. The receiver must support the selected file’s container and codecs.
+Try another quality if playback fails. The receiver gets a temporary
+link to the video with its original audio. Separate caption and dub
+tracks stay on the phone.
 
 ## Playback tools
 
@@ -155,6 +186,24 @@ Merged channels show a combined list with source labels or separate
 source tabs. An old link opens its matching tab. Subscriptions and the
 notification bell apply to the merged channel.
 
+## Save to device
+
+With watch and download access and a saved login, open a video that is
+already on the server. Choose a quality and tap **Save to device**.
+This copies the video with its original audio into private app storage.
+Separate captions and alternate audio tracks require the server.
+
+Open **You → Saved on device** to check progress, cancel a transfer,
+play a copy or remove it. Keep the app running until the transfer
+finishes. Retry interrupted saves from the video. Free up space if
+the phone is nearly full.
+
+When starting without a connection, choose **Saved on device** on the
+connection error screen. Only the current signed-in account on that
+instance can open these files. Signing out, changing instances or
+detecting expired access removes the copies. Removing a device copy
+leaves the server file alone.
+
 ## Download to the server
 
 In **You → Settings → Recommendations → Video availability indicators**,
@@ -166,8 +215,8 @@ When thumbnail indicators are visible, a cloud means a video needs
 downloading. A clock means queued, a down arrow means downloading,
 and a check means ready. For a warning icon,
 open the video menu and choose **Retry download**. To play as soon as a
-file is ready, open the video and tap **Download to server**. Playback
-on the phone requires a connection.
+file is ready, open the video and tap **Download to server**. After the server finishes,
+you can [save a copy for offline use](#save-to-device).
 
 On a channel or playlist, choose **Download all** to review the number
 of distinct missing videos. A channel includes Shorts and all merged
@@ -261,6 +310,14 @@ downloads and original local activity.
 Signing out keeps this account’s activity and preferences on the phone.
 Clearing Android app storage removes all local lists, addresses, pending
 edits and saved credentials.
+
+## Check for updates
+
+Open **You → Settings → Device → Check for updates**. This compares your
+installed version with the latest stable Android release on GitHub.
+**Open releases** opens the project's release page in your browser.
+A development build can be ahead of the published version. The app
+doesn't install updates or interrupt playback.
 
 ## Connection privacy
 
