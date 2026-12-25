@@ -12,8 +12,9 @@ class WatchModel(
     private val api: Api,
     private val requested: String,
     initial: Video?,
-    listId: String?,
+    val listId: String?,
     position: Int,
+    private val link: WatchLink? = null,
 ) : ViewModel() {
     var video by mutableStateOf(initial)
         private set
@@ -33,8 +34,16 @@ class WatchModel(
     var dub by mutableIntStateOf(-1)
     var playbackFailed by mutableStateOf(false)
         private set
-    var resumeMs: Long? = null
-    var recorded = false
+    val timeline = Timeline()
+    private val accepted = mutableSetOf<String>()
+    private var batch: kotlinx.coroutines.Job? = null
+    var playlistLoaded by mutableStateOf(listId == null)
+        private set
+    var queueSize by mutableIntStateOf(1)
+    var resumeMs: Long? = link?.startMs
+    var recorded by mutableStateOf(false)
+    var clipDraft = ""
+    private var checkedClip = false
     var playWhenReady = true
     private var job: Download? = null
     private var renewed = false
@@ -49,6 +58,8 @@ class WatchModel(
                 throw e
             } catch (_: Exception) {
                 // An unavailable playlist should not interrupt the current video.
+            } finally {
+                playlistLoaded = true
             }
         }
     }
@@ -60,6 +71,13 @@ class WatchModel(
         playbackFailed = false
         viewModelScope.launch {
             try {
+                if (!checkedClip && link?.clip != null) {
+                    val clip = api.openClip(link.clip)
+                    if (clip.video != requested || !clip.range.valid(Long.MAX_VALUE, 100)) throw ApiError(404)
+                    timeline.repeat(Loop(clip.range, clip.name, clip.id))
+                    resumeMs = clip.range.start
+                    checkedClip = true
+                }
                 if (download && job == null) {
                     jobState = "queued"
                     job = api.download(video?.id ?: requested)
@@ -114,6 +132,22 @@ class WatchModel(
         }
         job = null
     }
+
+    fun queue(viewer: Viewer, upcoming: Video?, ranked: List<Video>, size: Int) {
+        val id = video?.id ?: return
+        if (batch != null) return
+        batch = viewModelScope.launch {
+            try {
+                api.queueWatch(viewer, id, upcoming, ranked, size, accepted)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An ambiguous transport failure must not resubmit potentially accepted jobs.
+            }
+        }
+    }
+
+    fun stopQueue() { batch?.cancel() }
 
     fun download() = load(download = true)
 

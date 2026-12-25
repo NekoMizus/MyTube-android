@@ -24,12 +24,15 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.DefaultTimeBar
+import androidx.media3.ui.TimeBar
+import androidx.lifecycle.viewModelScope
+import io.github.nekomizus.mytube.data.Video
+import io.github.nekomizus.mytube.data.Segment
 import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.ui.Gold
 import io.github.nekomizus.mytube.data.ActivityStore
 import io.github.nekomizus.mytube.data.Playback
 import io.github.nekomizus.mytube.data.network
-import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
 private fun media(context: Context, metadata: MediaMetadata, links: Playback, quality: Int, dub: Int): MediaSource {
@@ -69,9 +72,13 @@ private fun Player.savePosition(model: WatchModel, history: ActivityStore, id: S
 
 @Composable
 @OptIn(UnstableApi::class)
-fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Unit): ExoPlayer? {
+fun rememberPlayer(
+    model: WatchModel, history: ActivityStore, advance: (Video) -> Unit = {}, onEnded: () -> Unit,
+): ExoPlayer? {
     val context = LocalContext.current.applicationContext
-    val background = io.github.nekomizus.mytube.ui.LocalBrowser.current.preferences.background
+    val browser = io.github.nekomizus.mytube.ui.LocalBrowser.current
+    val background = browser.preferences.background
+    val onAdvance by rememberUpdatedState(advance)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateAsState()
     val id = model.video?.id ?: return null
@@ -90,7 +97,9 @@ fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Uni
         if (!started && !background) player.pause()
         onDispose { lifecycle.removeObserver(observer) }
     }
-    DisposableEffect(player) {
+    DisposableEffect(player, model) {
+        val detach = model.timeline.attach(model.viewModelScope, player, history, id, browser.session.sleep,
+            save = { player.savePosition(model, history, id) }, play = { onAdvance(it) })
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
@@ -107,7 +116,11 @@ fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Uni
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     player.savePosition(model, history, id)
-                    ended()
+                    val loop = model.timeline.loop
+                    if (loop != null && loop.range.start < player.duration) {
+                        player.seekTo(loop.range.start)
+                        player.play()
+                    } else if (player.playWhenReady) ended()
                 }
             }
 
@@ -121,6 +134,7 @@ fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Uni
         player.addListener(listener)
         onDispose {
             player.savePosition(model, history, id)
+            detach()
             player.removeListener(listener)
             player.stop()
             player.clearMediaItems()
@@ -136,12 +150,6 @@ fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Uni
         player.playWhenReady = model.playWhenReady && (started || background)
         player.prepare()
     }
-    LaunchedEffect(player) {
-        while (true) {
-            delay(5000)
-            if (player.isPlaying) player.savePosition(model, history, id)
-        }
-    }
     return player
 }
 
@@ -150,6 +158,7 @@ fun rememberPlayer(model: WatchModel, history: ActivityStore, onEnded: () -> Uni
 fun PlayerSurface(
     player: ExoPlayer, captions: Boolean, full: Boolean, modifier: Modifier, interactive: Boolean = true,
     controls: (Boolean) -> Unit, fullscreen: (Boolean) -> Unit,
+    timeline: Timeline? = null, sponsors: List<Segment> = emptyList(),
 ) {
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
     val onControls by rememberUpdatedState(controls)
@@ -174,6 +183,17 @@ fun PlayerSurface(
                 findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
                     setPlayedColor(Gold.toArgb())
                     setScrubberColor(Gold.toArgb())
+                    setAdMarkerColor(android.graphics.Color.rgb(60, 226, 124))
+                    if (timeline != null) addListener(object : TimeBar.OnScrubListener {
+                        override fun onScrubStart(timeBar: TimeBar, position: Long) {
+                            timeline.cancel()
+                            timeline.scrub = position
+                        }
+                        override fun onScrubMove(timeBar: TimeBar, position: Long) { timeline.scrub = position }
+                        override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                            timeline.scrub = null
+                        }
+                    })
                 }
             }
         },
@@ -183,7 +203,8 @@ fun PlayerSurface(
             it.useController = interactive
             it.setShowSubtitleButton(captions)
             it.setFullscreenButtonState(full)
+            if (timeline != null) it.setExtraAdGroupMarkers(sponsors.map { s -> s.start }.toLongArray(), BooleanArray(sponsors.size))
         },
-        onRelease = { it.player = null },
+        onRelease = { timeline?.scrub = null; it.player = null },
     )
 }

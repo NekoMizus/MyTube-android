@@ -1,12 +1,12 @@
 package io.github.nekomizus.mytube.data
 
 data class Server(val instance: Instance, val version: String, val signup: String, val providers: List<String>)
-data class Viewer(val id: Long, val username: String, val scopes: Set<String>) {
+data class Viewer(val id: Long, val username: String, val scopes: Set<String>, val permissions: Set<String>? = null) {
     val fullSession get() = "session" in scopes
-    val canWatch get() = "library:read" in scopes
-    val canSearch get() = "search:remote" in scopes
-    val canDownload get() = "downloads:write" in scopes
-    val canComment get() = "comments:read" in scopes
+    val canWatch get() = "library:read" in scopes && permissions?.contains("watch") != false
+    val canSearch get() = "search:remote" in scopes && permissions?.contains("download") != false
+    val canDownload get() = "downloads:write" in scopes && permissions?.contains("download") != false
+    val canComment get() = "comments:read" in scopes && permissions?.contains("comments") != false
     val canEditPlaylists get() = "playlists:write" in scopes
 }
 
@@ -52,7 +52,8 @@ data class Chapter(val title: String, val startMs: Long)
 data class Source(val url: String, val height: Int?)
 data class Track(val url: String, val language: String, val dub: Boolean = false)
 data class Playback(val sources: List<Source>, val captions: List<Track>, val audio: List<Track>)
-data class Comment(val author: String, val avatar: String?, val text: String, val likes: Long, val reply: Boolean)
+data class Comment(val author: String, val avatar: String?, val text: String, val likes: Long, val reply: Boolean,
+                   val playbackMs: Long? = null)
 
 data class Job(
     val id: Long,

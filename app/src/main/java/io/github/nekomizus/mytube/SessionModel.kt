@@ -26,7 +26,9 @@ sealed interface SessionState {
     ) : SessionState
     data class SignIn(val server: Server, val notice: String? = null, val busy: Boolean = false) : SessionState
     data class Disconnected(val address: String, val error: String) : SessionState
-    class Online(val server: Server, val viewer: Viewer, val api: Api, val notice: String?) : SessionState
+    class Online(val server: Server, val viewer: Viewer, val api: Api, val notice: String?) : SessionState {
+        val sleep = io.github.nekomizus.mytube.player.SleepTimer()
+    }
 }
 
 class SessionModel(private val app: Application) : AndroidViewModel(app) {

@@ -33,7 +33,7 @@ import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.data.Channel
 import io.github.nekomizus.mytube.data.Filter
 import io.github.nekomizus.mytube.data.Page
-import io.github.nekomizus.mytube.data.videoId
+import io.github.nekomizus.mytube.data.watchLink
 import kotlinx.coroutines.CancellationException
 import java.text.NumberFormat
 
@@ -96,7 +96,7 @@ fun SearchScreen() {
         val term = input.trim()
         if (term.isEmpty()) return
         if (term.startsWith("https://", true) || term.startsWith("http://", true)) {
-            val id = api.instance.videoId(term)
+            val id = api.instance.watchLink(term)
             if (id == null) {
                 error = R.string.unsupported_video_link
                 return

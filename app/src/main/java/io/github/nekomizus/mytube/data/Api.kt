@@ -57,7 +57,8 @@ class Api(
 
     suspend fun me(): Viewer {
         val data = get(instance.api("me"))
-        return Viewer(data.getLong("id"), data.getString("username"), data.strings("scopes").toSet())
+        return Viewer(data.getLong("id"), data.getString("username"), data.strings("scopes").toSet(),
+            if (data.has("permissions")) data.strings("permissions").toSet() else null)
     }
 
     suspend fun logout() {
@@ -82,7 +83,7 @@ class Api(
     suspend fun video(id: String) = video(get(instance.api("videos", id)))
 
     suspend fun related(id: String, offset: Int) =
-        get(instance.api("videos", id, "related").page(offset)).page(::video)
+        get(instance.api("videos", id, "related").query("offset" to offset, "limit" to 50)).page(::video)
 
     suspend fun resolve(ids: List<String>, offset: Int, previews: Map<String, Video> = emptyMap()): Page<Video> {
         val slice = ids.drop(offset).take(24)
@@ -99,16 +100,17 @@ class Api(
         val sources = data.getJSONArray("sources").mapItems { source ->
             instance.media(source.text("url"))?.let { Source(it, source.count("height")?.toInt()) }
         }.filterNotNull()
-        fun tracks(key: String) = data.getJSONArray(key).mapItems { track ->
+        fun tracks(key: String) = data.optJSONArray(key)?.mapItems { track ->
             instance.media(track.text("url"))?.let { Track(it, track.getString("lang"), track.optBoolean("dub")) }
-        }.filterNotNull()
+        }.orEmpty().filterNotNull()
         return Playback(sources, tracks("tracks"), tracks("audio"))
     }
 
-    suspend fun comments(id: String, offset: Int) =
-        get(instance.api("videos", id, "comments").page(offset)).page {
+    suspend fun comments(id: String, offset: Int, limit: Int = 24) =
+        get(instance.api("videos", id, "comments").query("offset" to offset, "limit" to limit)).page {
             Comment(it.optString("author"), instance.media(it.text("avatar"), artwork = true),
-                it.optString("text"), it.optLong("like_count"), it.text("parent")?.let { p -> p != "root" } == true)
+                it.optString("text"), it.optLong("like_count"), it.text("parent")?.let { p -> p != "root" } == true,
+                it.millis("playback_time"))
         }
 
     suspend fun channels(offset: Int) = get(instance.api("channels").page(offset)).page(::channel)

@@ -16,13 +16,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.nekomizus.mytube.MainActivity
 import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.data.Note
+import io.github.nekomizus.mytube.data.Video
+import io.github.nekomizus.mytube.player.Timeline
 import io.github.nekomizus.mytube.player.PlayerSurface
+
+// Keep only the active Watch model across Activity recreation. Screen pagers and
+// their browser callbacks still belong to the current composition.
+internal class ActiveWatch : ViewModel() {
+    private val stores = mutableMapOf<String, ViewModelStoreOwner>()
+
+    fun owner(key: String) = stores.getOrPut(key) {
+        object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+    }
+
+    fun release(key: String) { stores.remove(key)?.viewModelStore?.clear() }
+    override fun onCleared() { stores.values.forEach { it.viewModelStore.clear() } }
+}
+
+@Composable
+internal fun watchOwner(key: String): ViewModelStoreOwner {
+    val active = viewModel<ActiveWatch> { ActiveWatch() }
+    val activity = LocalActivity.current
+    DisposableEffect(active, key) {
+        onDispose { if (activity?.isChangingConfigurations != true) active.release(key) }
+    }
+    return active.owner(key)
+}
 
 /** Bound to the active video, independently of the screen under the miniplayer. */
 @Composable
@@ -45,7 +72,7 @@ fun FloatingButton(player: Player) {
 }
 
 @Composable
-fun MiniPlayer(player: ExoPlayer, title: String, tabs: Boolean) {
+fun MiniPlayer(player: ExoPlayer, title: String, tabs: Boolean, timeline: Timeline, advance: (Video) -> Unit) {
     val browser = LocalBrowser.current
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
     DisposableEffect(player) {
@@ -60,6 +87,10 @@ fun MiniPlayer(player: ExoPlayer, title: String, tabs: Boolean) {
         Surface(tonalElevation = 5.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.fillMaxWidth().height(78.dp).clickable { browser.mini = false },
                 verticalAlignment = Alignment.CenterVertically) {
+                if (timeline.countdown != null) {
+                    CountdownRow(timeline, advance)
+                    return@Row
+                }
                 Box(Modifier.width(108.dp).aspectRatio(16f / 9f)) {
                     PlayerSurface(player, false, false, Modifier.fillMaxSize(), false, {}, {})
                     Box(Modifier.matchParentSize().clickable { browser.mini = false })

@@ -1,6 +1,7 @@
 package io.github.nekomizus.mytube.ui
 
 import android.net.Uri
+import androidx.core.net.toUri
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
@@ -61,6 +62,7 @@ class Browser(
 ) {
     val preferences = Preferences(activity)
     val alerts = Alerts(session.api)
+    internal var timeline: io.github.nekomizus.mytube.player.Timeline? = null
     var playing by current
     var mini by minimized
     var hidden by mutableStateOf(emptySet<String>())
@@ -84,12 +86,14 @@ class Browser(
     }
     val api get() = session.api
     val viewer get() = session.viewer
+    var clipVersion by mutableIntStateOf(0)
     var playlistVersion by mutableIntStateOf(0)
     var catalogVersion by mutableIntStateOf(0)
     private val previews = android.util.LruCache<String, Video>(24)
     fun preview(id: String): Video? = previews.get(id)
 
     fun open(route: String) {
+        timeline?.cancel()
         if (playing != null) minimize()
         nav.navigate(route) { launchSingleTop = true }
     }
@@ -100,14 +104,26 @@ class Browser(
         playing = null
         open(if (id == null) "shorts" else "shorts/${Uri.encode(id)}")
     }
-    fun back() { nav.navigateUp() }
+    fun back() { timeline?.cancel(); nav.navigateUp() }
     fun channel(id: String) = open("channel/${Uri.encode(id)}")
     fun playlist(id: String) = open("playlist/${Uri.encode(id)}")
+    fun watch(link: WatchLink) {
+        timeline?.cancel()
+        // Reopening the same link must check that the clip still exists and reapply its start.
+        playing = Uri.Builder().path(link.id).apply {
+            link.clip?.let { appendQueryParameter("clip", it) }
+            link.startMs?.let { appendQueryParameter("startMs", it.toString()) }
+            appendQueryParameter("open", android.os.SystemClock.elapsedRealtimeNanos().toString())
+        }.build().toString()
+        mini = false
+    }
     fun watch(id: String) {
+        timeline?.cancel()
         playing = Uri.encode(id)
         mini = false
     }
     fun watch(video: Video, list: String? = null, position: Int = 0) {
+        timeline?.cancel()
         previews.put(video.id, video)
         playing = Uri.encode(video.id) + if (list != null) "/${Uri.encode(list)}/$position" else ""
         mini = false
@@ -168,6 +184,7 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                                         selectedTextColor = MaterialTheme.colorScheme.onSurface,
                                     ),
                                     onClick = {
+                                        browser.timeline?.cancel()
                                         if (tab.route == "shorts") browser.shorts()
                                         else if (tab != selected) nav.navigate(tab.route) {
                                             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -193,6 +210,7 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                     composable("playlists") { PlaylistsScreen() }
                     composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!) }
                     composable("you") { ProfileScreen(signOut) }
+                    composable("clips") { ClipsScreen() }
                     composable("downloads") { DownloadsScreen() }
                     composable("collection/{name}") { CollectionScreen(Collection.valueOf(it.arguments!!.getString("name")!!)) }
                     composable("settings") { SettingsScreen(signOut) }
@@ -205,8 +223,11 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
             }
             browser.playing?.let { target ->
                 key(target) {
-                    val parts = target.split('/')
-                    WatchScreen(Uri.decode(parts[0]), parts.getOrNull(1)?.let(Uri::decode),
+                    val uri = "/$target".toUri()
+                    val parts = uri.pathSegments
+                    val link = WatchLink(parts.first(), uri.getQueryParameter("clip"),
+                        uri.getQueryParameter("startMs")?.toLongOrNull())
+                    WatchScreen(link, parts.getOrNull(1),
                         parts.getOrNull(2)?.toIntOrNull() ?: 0, selected != null)
                 }
             }

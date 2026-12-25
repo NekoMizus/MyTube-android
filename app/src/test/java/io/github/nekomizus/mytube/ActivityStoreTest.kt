@@ -1,11 +1,10 @@
 package io.github.nekomizus.mytube
 
+import io.github.nekomizus.mytube.data.*
+import io.github.nekomizus.mytube.ui.Preferences
+import io.github.nekomizus.mytube.player.EndMode
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import io.github.nekomizus.mytube.data.ActivityStore
-import io.github.nekomizus.mytube.data.Instance
-import io.github.nekomizus.mytube.data.Viewer
-import io.github.nekomizus.mytube.data.SessionStore
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,5 +77,45 @@ class ActivityStoreTest {
         assertTrue(store().history.isEmpty())
         assertEquals(0L, store().position("a"))
         assertEquals(listOf("b"), store().liked)
+    }
+
+    @Test fun bookmarksAndPlaybackModesAreAccountLocal() {
+        val activity = store()
+        val marks = List(10) { Bookmark("#$it", it * 800L) }
+        activity.saveBookmarks("v", marks)
+        assertEquals(marks, store().bookmarks("v"))
+        assertTrue(store().bookmarks("other").isEmpty())
+        assertTrue(store(uid = 2).bookmarks("v").isEmpty())
+        assertTrue(store(5002).bookmarks("v").isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { activity.saveBookmarks("v", marks + marks.first()) }
+        Preferences(activity).setMode(false, EndMode.LOOP)
+        assertEquals(EndMode.LOOP, Preferences(store()).ordinary)
+        assertEquals(EndMode.AUTO, Preferences(store()).playlist)
+    }
+
+    @Test fun watchedMidpointsExcludeSeekGapsPausesAndClearedHistory() {
+        val activity = store()
+        activity.played("v")
+        fun count(at: Long) = activity.replays("v", at, 4000).first
+        activity.watched("v", 0, 500, 4000)
+        activity.watched("v", 500, 700, 4000)
+        activity.watched("v", 2200, 2700, 4000)
+        assertEquals(1, count(0))
+        assertEquals(0, count(1500))
+        assertEquals(1, count(2500))
+        activity.setHistoryPaused(true)
+        activity.watched("v", 0, 1000, 4000)
+        assertEquals(1, count(500))
+        activity.setHistoryPaused(false)
+        activity.watched("v", 0, 1000, 4000)
+        assertEquals(2 to true, activity.replays("v", 500, 4000))
+        activity.clearHistory()
+        activity.watched("v", 0, 1000, 4000)
+        assertEquals(0, count(500))
+    }
+
+    @Test fun webVttParserRespectsSettingsMarkupAndMilliseconds() {
+        val data = "WEBVTT\n\n1\n00:00:01.005 --> 00:00:02.005 align:start\n<b>Hello</b>\n"
+        assertEquals(Cue(Segment(1005, 2005), "Hello"), parseTranscript(data.encodeToByteArray()).single())
     }
 }

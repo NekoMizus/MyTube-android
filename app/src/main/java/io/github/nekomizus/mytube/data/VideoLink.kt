@@ -37,3 +37,19 @@ fun Instance.videoId(link: String): String? {
         else -> null
     }
 }
+
+data class WatchLink(val id: String, val clip: String? = null, val startMs: Long? = null)
+
+fun Instance.watchLink(link: String): WatchLink? {
+    val id = videoId(link) ?: return null
+    val url = link.toHttpUrlOrNull() ?: return null
+    val local = url.newBuilder().query(null).fragment(null).build() == root.resolve("watch")
+    val clip = if (local) url.queryParameter("clip") else null
+    if (clip != null && !clip.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) return null
+    val time = url.queryParameter("t")?.removeSuffix("s")?.toLongOrNull()?.takeIf { it in 0..999999999 }
+    return WatchLink(id, clip, time?.times(1000))
+}
+
+fun Instance.shareLink(id: String, clip: String? = null, startMs: Long? = null): String =
+    root.newBuilder().addPathSegment("watch").build()
+        .query("v" to id, "clip" to clip, "t" to startMs?.div(1000)).toString()

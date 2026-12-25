@@ -2,6 +2,7 @@ package io.github.nekomizus.mytube.ui
 
 import androidx.compose.runtime.*
 import androidx.core.content.edit
+import io.github.nekomizus.mytube.player.EndMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -25,7 +26,25 @@ class Preferences(activity: ActivityStore) {
     }
     var background by flag("background")
     var mini by flag("mini", true)
-    var autoplay by flag("playlist", true)
+    var sponsors by flag("sponsors", true)
+    var scrolling by flag("scrolling")
+    var queueSize by mutableIntStateOf(prefs.getInt("watch_queue_size", 1).coerceIn(0, 50))
+        private set
+    fun queue(value: Int) {
+        queueSize = value.coerceIn(0, 50)
+        prefs.edit { putInt("watch_queue_size", queueSize) }
+    }
+    private fun mode(key: String, default: EndMode) =
+        EndMode.entries.find { it.name == prefs.getString(key, null) } ?: default
+    var ordinary by mutableStateOf(mode("ordinaryMode", EndMode.OFF))
+        private set
+    var playlist by mutableStateOf(mode("playlistMode", if (prefs.getBoolean("playlist", true)) EndMode.AUTO else EndMode.OFF))
+        private set
+    fun endMode(list: Boolean) = if (list) playlist else ordinary
+    fun setMode(list: Boolean, mode: EndMode) {
+        if (list) playlist = mode else ordinary = mode
+        prefs.edit { putString(if (list) "playlistMode" else "ordinaryMode", mode.name) }
+    }
     var scroll by flag("shorts")
     var dark by flag("dark")
     var system by flag("system", true)

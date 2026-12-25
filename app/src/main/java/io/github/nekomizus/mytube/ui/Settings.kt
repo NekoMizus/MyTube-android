@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.math.BigDecimal
 
 @Composable
-private fun Toggle(label: String, value: Boolean, update: (Boolean) -> Unit) {
+internal fun Toggle(label: String, value: Boolean, update: (Boolean) -> Unit) {
     ListItem(headlineContent = { Text(label) }, trailingContent = { Switch(value, null) },
         modifier = Modifier.toggleable(value, role = Role.Switch, onValueChange = update))
 }
@@ -134,7 +134,21 @@ fun SettingsScreen(signOut: (Boolean) -> Unit) {
                     Heading("Playback")
                     Toggle("Minimize when leaving a video", prefs.mini) { prefs.mini = it }
                     Toggle("Play audio in the background", prefs.background) { prefs.background = it }
-                    Toggle("Autoplay next in playlist", prefs.autoplay) { prefs.autoplay = it }
+                    ModePicker(false)
+                    ModePicker(true)
+                    Toggle("SponsorBlock", prefs.sponsors) { prefs.sponsors = it }
+                    Text("Your server checks YouTube sponsor times with SponsorBlock using a partial video hash. Data licensed under CC BY-NC-SA 4.0.",
+                        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                    if (browser.viewer.canComment) Toggle("Scrolling comments", prefs.scrolling) { prefs.scrolling = it }
+                    if (!browser.viewer.fullSession && browser.viewer.canDownload) {
+                        ListItem(headlineContent = { Text("Recommendations to queue on Watch") },
+                            supportingContent = { Text("0 turns off automatic downloads") })
+                        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Slider(prefs.queueSize.toFloat(), { prefs.queue(it.toInt()) }, Modifier.weight(1f),
+                                valueRange = 0f..50f, steps = 49)
+                            Text(prefs.queueSize.toString())
+                        }
+                    }
                     Toggle("Auto-scroll Shorts", prefs.scroll) { prefs.scroll = it }
                 }
                 if (store.available) {
@@ -252,7 +266,7 @@ fun RecommendationSettings() {
             if (data != null) for ((group, title) in listOf("blocks" to "Home blocks",
                     "options" to "Ranking and diversity", "basic" to "Recommendation weights")) {
                 item { Heading(title) }
-                items(data.getJSONObject("groups").strings(group).filter { it != "watch_queue_size" }) { key ->
+                items(data.getJSONObject("groups").strings(group).filter { it != "watch_queue_size" || browser.viewer.canDownload }) { key ->
                     Rule(data.getJSONObject("rules").getJSONObject(key), edits[key]) { edits[key] = it }
                 }
             }

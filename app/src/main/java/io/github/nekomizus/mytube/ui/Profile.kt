@@ -64,6 +64,9 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
             }
             item { Option(R.string.settings, Icons.Outlined.Settings) { browser.open("settings") } }
             if (viewer.canWatch) {
+                if (viewer.fullSession) item {
+                    Option(R.string.clips, Icons.Outlined.ContentCut) { browser.open("clips") }
+                }
                 items(Collection.entries) { collection ->
                     Option(collection.label, collection.icon) { browser.open("collection/${collection.name}") }
                 }

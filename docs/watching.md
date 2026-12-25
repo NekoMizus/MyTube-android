@@ -39,6 +39,53 @@ the phone locks, turn on **You → Settings → Play audio in the background**.
 Use the media notification or lock screen to pause and resume. Background
 audio starts off. Removing MyTube from Recents stops playback.
 
+## Playback tools
+
+Tap **Playback** below the channel or the sliders on the video. Choose
+**Off**, **Autoplay** or **Loop video**. The app remembers separate choices
+for playlists and other videos. Autoplay starts on for playlists and off
+elsewhere. It follows the immediate playlist entry or the first ranked
+suggestion if that video is available. Choose **Play now** or **Cancel**
+during the five-second countdown.
+
+- **A–B loop** repeats an interval. Enter seconds or a time like
+  `1:02.500`, or tap **Set A now** and **Set B now** as the video plays.
+  Tap **Exit A–B loop** to stop repeating.
+- **Sleep timer** pauses once after 1 to 1,440 minutes of playback.
+  Pauses and buffering leave the timer unchanged. It continues across
+  videos. Reopen the timer to check the time left or turn it off.
+- **Bookmarks** saves up to ten positions per video on this phone.
+  Leave the name blank for a numbered bookmark. Tap a bookmark to jump
+  to it or the trash icon to remove it.
+- **Scrolling comments** shows timed Nico comments, chat replay and
+  timestamps like `0:12 Opening`. It starts off and requires comment access.
+- **Stats for nerds** shows frames, buffering, transfer estimates and
+  the selected file’s codec details.
+
+SponsorBlock starts on. For downloaded YouTube videos the server sends
+a partial video hash to [SponsorBlock](https://sponsor.ajay.app/).
+Green marks indicate sponsor starts. Tap **Skip sponsor** to skip manually.
+Disable lookups in **Playback** or **You → Settings**. SponsorBlock data
+is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
+Tap **Show transcript** below the description to choose a caption track.
+Tap a line to seek. Drag the seekbar to see replay counts. Watching past
+a section’s midpoint adds one play. Seeking over it adds none. Counts
+stay on this phone for the current account and instance. Pausing history
+stops counting and clearing history removes the counts.
+
+## Share a moment
+
+Tap **Share** to send the instance link with an optional start time.
+To share a repeating segment, sign in with a password and tap **Clip**.
+Name the clip and set an interval of at least 100 milliseconds. An active
+A–B loop fills in the times. Choose **Preview** or **Save clip**.
+Tap **Watch full video** to leave the segment.
+
+Open **You → Your clips** to play, share or delete a clip. A viewer with
+library access on the same instance can paste its link into **Search**.
+Deleting a clip disables its link and keeps the original video.
+
 ## Shorts
 
 Open **Shorts** or tap a Short on Home. Swipe up or down to change
@@ -54,12 +101,17 @@ A cloud icon marks a video that still needs a download. Choose
 when the job finishes, or check **You → Server downloads** later. The
 server stores the file. Playback on the phone requires a connection.
 
+With download access, playback also checks the top recommendation for
+missing media and gives the next playlist entry priority. In **You →
+Settings → Recommendations**, set **Recommendations to queue on Watch**
+from 0 (off) to 50. The default is 1. App tokens with download access
+have a local control under **Settings → Playback**.
+
 ## Playlists and personal activity
 
 Use a video’s menu to add it to a playlist or to **Watch later**.
-Playlists are shared on the instance. Opening a video in a playlist plays
-the next downloaded entry automatically when it immediately follows the current one. Removing an entry from an editable playlist
-keeps other copies of the same video.
+Playlists are shared on the instance. Removing an entry from an
+editable playlist keeps other copies of the same video.
 
 **You** contains your watch history, liked videos and Watch later list.
 Activity is separate for each instance address and account. To display

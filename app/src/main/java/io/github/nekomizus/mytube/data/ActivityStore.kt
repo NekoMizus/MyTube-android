@@ -158,7 +158,10 @@ class ActivityStore(context: Context, instance: Instance, private val viewer: Vi
         }
         pending = queue.size
         if (progressOnly) return
-        history = data.ids("watch")
+        val nextHistory = data.ids("watch")
+        val removed = history - nextHistory.toSet()
+        if (removed.isNotEmpty()) prefs.edit { removed.forEach { remove("replay:$it") } }
+        history = nextHistory
         searches = data.ids("search")
         previews = data.previews()
         liked = data.ids("rating", 1)

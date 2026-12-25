@@ -40,41 +40,90 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.data.*
+import io.github.nekomizus.mytube.player.EndMode
 import io.github.nekomizus.mytube.player.PlayerSurface
 import io.github.nekomizus.mytube.player.WatchModel
 import io.github.nekomizus.mytube.player.rememberPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
-fun WatchScreen(id: String, list: String?, position: Int, tabs: Boolean) = VideoScope {
-    WatchContent(id, list, position, tabs)
+fun WatchScreen(link: WatchLink, list: String?, position: Int, tabs: Boolean) {
+    val browser = LocalBrowser.current
+    val owner = watchOwner(requireNotNull(browser.playing))
+    val model = viewModel<WatchModel>(owner) {
+        WatchModel(browser.api, link.id, browser.preview(link.id), list, position, link)
+    }
+    VideoScope { WatchContent(model, list, position, tabs) }
 }
 
 @Composable
-private fun WatchContent(id: String, list: String?, position: Int, tabs: Boolean) {
+private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: Boolean) {
     val browser = LocalBrowser.current
-    val model = viewModel<WatchModel> { WatchModel(browser.api, id, browser.preview(id), list, position) }
     val video = model.video
     var full by rememberSaveable { mutableStateOf(false) }
     val detailsState = rememberSaveableStateHolder()
-    val player = rememberPlayer(model, browser.activity) {
-        if (browser.preferences.autoplay) model.next?.takeIf { it.downloaded }?.let {
-            val minimized = browser.mini
-            browser.watch(it, list, position + 1)
-            browser.mini = minimized
+    val timeline = model.timeline
+    val target = browser.playing
+    val prefs = browser.preferences
+    val mode = prefs.endMode(list != null)
+    val related = if (video?.downloaded == true) recommendations(model, video.id) else null
+    val ranked = remember(related?.items, browser.hidden, video?.id) {
+        related?.items.orEmpty().filterNot { it.id == video?.id || it.id in browser.hidden }
+    }
+    val upcoming = if (list == null) ranked.firstOrNull() else model.next
+    val size = if (browser.viewer.fullSession) model.queueSize else prefs.queueSize
+    val ready = model.recorded && model.playlistLoaded && related != null && !related.loading && related.failure == null
+    LaunchedEffect(ready, size) {
+        if (size == 0) model.stopQueue()
+        else if (ready) model.queue(browser.viewer, upcoming, ranked, size)
+    }
+    DisposableEffect(browser, timeline) {
+        browser.timeline = timeline
+        onDispose { if (browser.timeline === timeline) browser.timeline = null }
+    }
+    fun advance(next: Video) {
+        if (browser.playing != target || prefs.endMode(list != null) != EndMode.AUTO) return
+        val minimized = browser.mini
+        browser.watch(next, list, position + 1)
+        browser.mini = minimized
+    }
+    val player = rememberPlayer(model, browser.activity, ::advance) { timeline.ended = true }
+    LaunchedEffect(player, mode, timeline.loop) {
+        player?.repeatMode = if (mode == EndMode.LOOP && timeline.loop == null)
+            Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+    LaunchedEffect(timeline.ended, mode, upcoming) {
+        if (!timeline.ended) return@LaunchedEffect
+        if (mode != EndMode.AUTO) timeline.cancel()
+        else if (upcoming != null) optional {
+            val next = if (upcoming.downloaded) upcoming else browser.api.video(upcoming.id)
+            if (next.downloaded && timeline.ended) timeline.start(next)
         }
     }
+    val sponsors by produceState(emptyList<Segment>(), video?.id, video?.downloaded, prefs.sponsors) {
+        value = emptyList()
+        if (video?.downloaded == true) optional { value = browser.api.sponsors(video.id, prefs.sponsors) }
+    }
+    var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
+    LaunchedEffect(timeline.countdown != null) { if (timeline.countdown != null) panel = null }
     fun leave() {
         if (player == null || model.playbackFailed) browser.playing = null else browser.minimize()
     }
     val activity = LocalActivity.current
     val floating = (activity as? io.github.nekomizus.mytube.MainActivity)?.floating == true
     if (floating && player != null) {
-        PlayerSurface(player, false, true, Modifier.fillMaxSize().background(Color.Black), false, {}, {})
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            PlayerSurface(player, false, true, Modifier.fillMaxSize(), false, {}, {})
+            timeline.countdown?.let { Text("Next in ${it.seconds} · ${it.video.title}", color = Color.White,
+                maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
         return
     }
     if (browser.mini && player != null && model.error == null && !model.playbackFailed) {
-        MiniPlayer(player, video?.title.orEmpty(), tabs)
+        MiniPlayer(player, video?.title.orEmpty(), tabs, timeline, ::advance)
         return
     }
     LaunchedEffect(model.error, model.playbackFailed) {
@@ -136,16 +185,22 @@ private fun WatchContent(id: String, list: String?, position: Int, tabs: Boolean
                         TextButton(model::retry) { Text(stringResource(R.string.retry), color = Gold) }
                     }
                     player != null -> PlayerSurface(player, model.playback?.captions?.isNotEmpty() == true,
-                        full, Modifier.fillMaxSize(), controls = { controlsVisible = it }) { expanded ->
+                        full, Modifier.fillMaxSize(), controls = { controlsVisible = it }, fullscreen = { expanded ->
                         if (expanded) {
                             val size = player.videoSize
                             rotate = phone && video?.short != true && size.width >= size.height
                         }
                         full = expanded
-                    }
+                    }, timeline = timeline, sponsors = sponsors)
                     video != null -> Artwork(video.thumbnail, Modifier.fillMaxSize())
                 }
-                if (controlsVisible && player != null) Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                if (player != null && video != null && !model.playbackFailed && model.error == null) {
+                    PlayerOverlays(player, model, video.id, sponsors, ::advance)
+                }
+                if (controlsVisible && player != null && timeline.countdown == null) Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    Surface(color = Color.Black.copy(.52f), contentColor = Color.White, shape = CircleShape) {
+                        IconButton({ panel = Panel.TOOLS }) { Icon(Icons.Outlined.Tune, "Playback tools") }
+                    }
                     FloatingButton(player)
                     if (!full) Surface(color = Color.Black.copy(.52f), contentColor = Color.White, shape = CircleShape) {
                         IconButton({ browser.playing = null }) { Icon(Icons.Rounded.Close, "Close video") }
@@ -162,16 +217,49 @@ private fun WatchContent(id: String, list: String?, position: Int, tabs: Boolean
             val details = if (wide) Modifier.fillMaxWidth(.43f).fillMaxHeight().align(Alignment.CenterEnd)
                 else Modifier.fillMaxSize().padding(top = maxWidth * 9f / 16f)
             detailsState.SaveableStateProvider("details") {
-                WatchDetails(model, video, player, details) { next ->
+                WatchDetails(model, video, player, details, related, { panel = it }) { next ->
                     browser.watch(next, list, position + 1)
                 }
+            }
+        }
+    }
+    if (panel != null && player != null && video != null) {
+        PlayerPanel(panel!!, model, player, video.id) { panel = it }
+    }
+}
+
+internal suspend fun optional(action: suspend () -> Unit) {
+    try {
+        action()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // A missing optional resource must not interrupt playback.
+    }
+}
+
+@Composable
+private fun recommendations(model: WatchModel, id: String): Pager<Video> {
+    val browser = LocalBrowser.current
+    val api = browser.api
+    return pager(id to browser.catalogVersion, "related") { offset ->
+        if (!browser.viewer.fullSession) api.related(id, offset) else {
+            val snapshot = api.snapshot("watch", id)
+            val signals = browser.activity.signals()
+            val weights = snapshot.settings.getJSONObject("weights")
+            model.queueSize = weights.optInt("watch_queue_size", 1).coerceIn(0, 50)
+            withContext(Dispatchers.Default) {
+                Page(rank(snapshot.items, weights, signals, snapshot.current).map { it.video })
             }
         }
     }
 }
 
 @Composable
-private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modifier: Modifier, playNext: (Video) -> Unit) {
+private fun WatchDetails(
+    model: WatchModel, video: Video, player: Player?, modifier: Modifier, suggestions: Pager<Video>?,
+    show: (Panel) -> Unit, playNext: (Video) -> Unit,
+) {
     val browser = LocalBrowser.current
     val api = browser.api
     val profile = video.channel
@@ -183,16 +271,9 @@ private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modif
     val tabs = linkedMapOf(R.string.up_next to R.string.up_next)
     if (viewer.canComment) tabs[R.string.comments] = R.string.comments
     if (video.chapters.isNotEmpty()) tabs[R.string.chapters] = R.string.chapters
-    val comments = if (tab == R.string.comments) pager(id, "comments") { api.comments(id, it) } else null
-    val related = if (tab == R.string.up_next && video.downloaded) pager(id to browser.catalogVersion, "related") {
-        if (!viewer.fullSession) api.related(id, it) else {
-            val snapshot = api.snapshot("watch", id)
-            val signals = browser.activity.signals()
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                Page(rank(snapshot.items, snapshot.settings.getJSONObject("weights"), signals, snapshot.current).map { it.video })
-            }
-        }
-    } else null
+    tabs[R.string.transcript] = R.string.transcript
+    val comments = if (viewer.canComment && tab == R.string.comments) pager(id, "comments") { api.comments(id, it) } else null
+    val related = suggestions.takeIf { tab == R.string.up_next }
 
     LazyColumn(modifier, state = state, contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
@@ -224,11 +305,17 @@ private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modif
                         )
                     } else Text(stringResource(R.string.no_download_access))
                 }
-                if (video.downloaded) Actions(model, id) { adding = true }
+                if (video.downloaded) Actions(model, id, show) { adding = true }
                 else WatchAction(Icons.Outlined.WatchLater, stringResource(
                     if (id in browser.activity.saved) R.string.remove_later else R.string.save_later
                 )) { browser.activity.toggleSaved(id, video) }
                 video.description?.let { Description(it) }
+                if (video.downloaded) OutlinedButton({
+                    tab = R.string.transcript
+                    state.requestScrollToItem(if (model.next == null) 1 else 2)
+                }, enabled = player != null) {
+                    Text("Show transcript")
+                }
             }
         }
         model.next?.let { next ->
@@ -242,6 +329,7 @@ private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modif
         if (video.downloaded) item {
             Choices(tabs, tab) { tab = it }
         }
+        if (tab == R.string.transcript && player != null) item { Transcript(model, player) }
         if (video.downloaded && comments != null) {
             item { PrivateComments(id) }
             items(comments.items) { CommentRow(it) }
@@ -267,12 +355,15 @@ private fun WatchDetails(model: WatchModel, video: Video, player: Player?, modif
 }
 
 @Composable
-private fun Actions(model: WatchModel, id: String, add: () -> Unit) {
+private fun Actions(model: WatchModel, id: String, show: (Panel) -> Unit, add: () -> Unit) {
     val browser = LocalBrowser.current
     val history = browser.activity
     val liked = id in history.liked
     val saved = id in history.saved
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WatchAction(Icons.Outlined.Tune, "Playback") { show(Panel.TOOLS) }
+        WatchAction(Icons.Outlined.Share, "Share") { show(Panel.SHARE) }
+        if (browser.viewer.fullSession) WatchAction(Icons.Outlined.ContentCut, "Clip") { show(Panel.CLIP) }
         WatchAction(if (liked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
             stringResource(if (liked) R.string.liked_action else R.string.like)) { history.toggleLike(id) }
         val disliked = id in history.disliked

@@ -25,7 +25,7 @@ val network = OkHttpClient.Builder()
     .build()
 
 private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-private const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
+internal const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
 
 class ApiError(val status: Int, val detail: String? = null, val retrySeconds: Long? = null) : IOException()
 internal class Reply(val data: JSONObject, val retrySeconds: Long)

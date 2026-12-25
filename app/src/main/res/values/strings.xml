@@ -180,4 +180,8 @@
     <string name="delete_prompt">Remove this private comment and all its replies?</string>
     <string name="revoke_device">Sign out device</string>
     <string name="revoke_prompt">End the selected session on the other device?</string>
+    <string name="clips">Your clips</string>
+    <string name="transcript">Transcript</string>
+    <string name="delete_clip">Delete clip</string>
+    <string name="delete_clip_prompt">Delete this clip and disable its shared link?</string>
 </resources>
