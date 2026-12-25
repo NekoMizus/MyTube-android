@@ -14,6 +14,7 @@ internal fun Instance.card(row: JSONObject) = Video(
     row.optBoolean("local"), media(row.text("thumbnail"), true),
     row.optDouble("duration").takeIf { it > 0 }, row.count("view_count"),
     row.text("upload_date"), row.optBoolean("is_short"),
+    timestamp = row.count("timestamp"), listPosition = row.count("list_position"),
 )
 
 internal data class Signals(

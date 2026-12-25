@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nekomizus.mytube.R
+import io.github.nekomizus.mytube.data.DownloadRequest
 import kotlinx.coroutines.delay
 
 @Composable
@@ -96,7 +97,7 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
 @Composable
 fun DownloadsScreen() {
     val browser = LocalBrowser.current
-    val content = pager(Unit, load = browser.api::jobs)
+    val content = pager(Unit, revision = browser.downloads.queueVersion, load = browser.api::jobs)
     val active = content.items.any { it.state == "running" || it.state == "queued" }
     LaunchedEffect(active, content.failure) {
         if (active && content.failure == null) {
@@ -119,18 +120,20 @@ fun DownloadsScreen() {
                 items(content.items.distinctBy { it.id }, key = { it.id }) { job ->
                     val status = when (job.state) {
                         "done" -> R.string.done
-                        "running" -> R.string.running
+                        "running" -> R.string.job_running
                         "failed" -> R.string.failed
                         else -> R.string.queued
                     }
                     val playable = job.kind == "video" && (job.ready || job.state == "done")
+                    val retry = DownloadRequest(job.kind, job.target, job.action, job.language)
                     ListItem(
                         headlineContent = {
                             Text(job.target.ifBlank { stringResource(R.string.job_number, job.id) },
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         },
                         supportingContent = {
-                            Text("${job.kind} · ${stringResource(status)}")
+                            Text(listOfNotNull(job.kind, job.action, job.language, stringResource(status)).joinToString(" · "))
+                            job.progress?.let { Text(it) }
                             job.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         },
                         leadingContent = {
@@ -141,8 +144,16 @@ fun DownloadsScreen() {
                                 else -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                             }
                         },
-                        modifier = if (!playable) Modifier else Modifier.clickable {
-                            browser.watch(job.target)
+                        trailingContent = {
+                            if (job.state == "failed" && browser.canSubmit(retry)) {
+                                ActionIcon(Icons.Rounded.Refresh, R.string.retry_download) { browser.downloads.start(retry) }
+                            }
+                        },
+                        modifier = when {
+                            playable -> Modifier.clickable { browser.watch(job.target) }
+                            job.kind == "channel" && job.resultId != null -> Modifier.clickable { browser.channel(job.resultId) }
+                            job.kind == "playlist" && job.resultId != null -> Modifier.clickable { browser.playlist(job.resultId) }
+                            else -> Modifier
                         },
                     )
                 }

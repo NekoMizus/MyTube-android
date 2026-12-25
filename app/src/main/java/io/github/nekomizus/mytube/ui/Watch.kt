@@ -63,6 +63,10 @@ fun WatchScreen(link: WatchLink, list: String?, position: Int, tabs: Boolean) {
 private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: Boolean) {
     val browser = LocalBrowser.current
     val video = model.video
+    val updated = browser.downloads.assetUpdates[video?.id]
+    LaunchedEffect(updated) {
+        if (updated != null) model.refreshAssets(updated)
+    }
     var full by rememberSaveable { mutableStateOf(false) }
     val detailsState = rememberSaveableStateHolder()
     val timeline = model.timeline
@@ -78,7 +82,8 @@ private fun WatchContent(model: WatchModel, list: String?, position: Int, tabs: 
     val ready = model.recorded && model.playlistLoaded && related != null && !related.loading && related.failure == null
     LaunchedEffect(ready, size) {
         if (size == 0) model.stopQueue()
-        else if (ready) model.queue(browser.viewer, upcoming, ranked, size)
+        else if (ready) model.queue(browser.viewer, upcoming?.takeIf { browser.supports(it.id) },
+            ranked.take(size).filter { browser.supports(it.id) }, size)
     }
     DisposableEffect(browser, timeline) {
         browser.timeline = timeline
@@ -272,7 +277,7 @@ private fun WatchDetails(
     if (viewer.canComment) tabs[R.string.comments] = R.string.comments
     if (video.chapters.isNotEmpty()) tabs[R.string.chapters] = R.string.chapters
     tabs[R.string.transcript] = R.string.transcript
-    val comments = if (viewer.canComment && tab == R.string.comments) pager(id, "comments") { api.comments(id, it) } else null
+    val comments = if (viewer.canComment && tab == R.string.comments) pager(id, "comments", browser.downloads.assetUpdates[id] ?: 0) { api.comments(id, it) } else null
     val related = suggestions.takeIf { tab == R.string.up_next }
 
     LazyColumn(modifier, state = state, contentPadding = PaddingValues(bottom = 20.dp)) {
@@ -294,7 +299,8 @@ private fun WatchDetails(
                     profile.id?.let { SubscribeButton(it) }
                 }
                 if (!video.downloaded && model.error == null) {
-                    if (viewer.canDownload) {
+                    if (viewer.canDownload && !browser.supports(id)) Text(stringResource(R.string.provider_missing))
+                    else if (viewer.canDownload) {
                         Text(stringResource(R.string.not_ready), style = MaterialTheme.typography.bodyMedium)
                         MainButton(
                             when (model.jobState) {
@@ -360,6 +366,8 @@ private fun Actions(model: WatchModel, id: String, show: (Panel) -> Unit, add: (
     val history = browser.activity
     val liked = id in history.liked
     val saved = id in history.saved
+    var updating by rememberSaveable { mutableStateOf(false) }
+    if (updating) AssetDialog(id) { updating = false }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WatchAction(Icons.Outlined.Tune, "Playback") { show(Panel.TOOLS) }
         WatchAction(Icons.Outlined.Share, "Share") { show(Panel.SHARE) }
@@ -373,6 +381,9 @@ private fun Actions(model: WatchModel, id: String, show: (Panel) -> Unit, add: (
             stringResource(if (saved) R.string.saved else R.string.watch_later)) { history.toggleSaved(id) }
         if (browser.viewer.canEditPlaylists) {
             WatchAction(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.save), add)
+        }
+        if (browser.viewer.canDownload && browser.supports(id)) {
+            WatchAction(Icons.Outlined.Refresh, stringResource(R.string.asset_actions)) { updating = true }
         }
         val links = model.playback
         if (links != null && links.sources.size > 1) {

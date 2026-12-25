@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import io.github.nekomizus.mytube.R
-import io.github.nekomizus.mytube.data.Video
+import io.github.nekomizus.mytube.data.*
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -82,6 +84,13 @@ fun Avatar(name: String, url: String?, modifier: Modifier = Modifier) {
     }
 }
 
+internal fun MediaState.visible(mode: String) = when (mode) {
+    "disabled" -> false
+    "downloaded" -> this == MediaState.READY
+    "undownloaded" -> this != MediaState.READY
+    else -> true
+}
+
 @Composable
 fun Thumbnail(video: Video, modifier: Modifier = Modifier) {
     val browser = LocalBrowser.current
@@ -100,11 +109,18 @@ fun Thumbnail(video: Video, modifier: Modifier = Modifier) {
                     .fillMaxWidth((position / (duration * 1000)).toFloat().coerceIn(0f, 1f)).background(Gold)
             )
         }
-        if (!video.downloaded) Icon(
-            Icons.Outlined.CloudDownload, stringResource(R.string.needs_download),
+        val state = video.mediaState(browser.downloads.states)
+        if (!state.visible(browser.preferences.indicators)) return@Box
+        val (icon, label) = when (state) {
+            MediaState.MISSING -> Icons.Outlined.CloudDownload to R.string.needs_download
+            MediaState.QUEUED -> Icons.Outlined.Schedule to R.string.queued
+            MediaState.RUNNING -> Icons.Outlined.Downloading to R.string.running
+            MediaState.FAILED -> Icons.Outlined.ErrorOutline to R.string.failed
+            MediaState.READY -> Icons.Outlined.CheckCircleOutline to R.string.media_ready
+        }
+        Icon(icon, stringResource(label),
             Modifier.padding(6.dp).background(Color.Black.copy(alpha = .8f), CircleShape).padding(5.dp).size(18.dp),
-            tint = Color.White,
-        )
+            tint = if (state == MediaState.FAILED) Color(0xFFFF9B94) else Color.White)
     }
 }
 
@@ -114,6 +130,8 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
     val saved = video.id in browser.activity.saved
     var expanded by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var assets by remember { mutableStateOf(false) }
+    val state = video.mediaState(browser.downloads.states)
     Box {
         ActionIcon(Icons.Rounded.MoreVert, R.string.more) { expanded = true }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
@@ -122,7 +140,19 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
                 leadingIcon = { Icon(Icons.Outlined.WatchLater, null) },
                 onClick = { expanded = false; browser.activity.toggleSaved(video.id, video) },
             )
-            if (browser.viewer.canEditPlaylists && video.downloaded) DropdownMenuItem(
+            if (browser.viewer.canDownload && browser.supports(video.id)) {
+                if (state == MediaState.MISSING || state == MediaState.FAILED) DropdownMenuItem(
+                    text = { Text(stringResource(if (state == MediaState.FAILED) R.string.retry_download else R.string.download_video)) },
+                    leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
+                    onClick = { expanded = false; browser.downloads.start(DownloadRequest("video", video.id)) },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.asset_actions)) },
+                    leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                    onClick = { expanded = false; assets = true },
+                )
+            }
+            if (browser.viewer.canEditPlaylists && state == MediaState.READY) DropdownMenuItem(
                 text = { Text(stringResource(R.string.save_playlist)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                 onClick = { expanded = false; adding = true },
@@ -146,16 +176,20 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
             )
         }
     }
+    if (assets) AssetDialog(video.id) { assets = false }
     if (adding) PlaylistDialog(video.id) { adding = false }
 }
 
 @Composable
-fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = null, watch: () -> Unit) {
+fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = null,
+              selected: Boolean? = null, watch: () -> Unit) {
     val browser = LocalBrowser.current
     val channel = video.channel
     val byline = channel.name.ifBlank { stringResource(R.string.unknown_channel) }
     val stats = videoStats(video)
-    val clickable = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = watch)
+    val frame = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    val clickable = if (selected == null) frame.clickable(onClick = watch)
+        else frame.toggleable(selected, role = Role.Checkbox) { watch() }
     if (compact) {
         Row(clickable.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Thumbnail(video, Modifier.fillMaxWidth(.4f).widthIn(max = 220.dp))
@@ -167,7 +201,7 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
                 if (stats.isNotEmpty()) Text(stats, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            VideoMenu(video, remove)
+            if (selected == null) VideoMenu(video, remove) else Checkbox(selected, null, Modifier.padding(12.dp))
         }
         return
     }
@@ -175,7 +209,7 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
         Thumbnail(video, Modifier.fillMaxWidth())
         Row(Modifier.padding(top = 6.dp)) {
             val icon = Modifier.size(48.dp).clip(CircleShape)
-            Avatar(byline, channel.avatar, (if (channel.id != null) icon.clickable {
+            Avatar(byline, channel.avatar, (if (channel.id != null && selected == null) icon.clickable {
                 browser.channel(channel.id)
             } else icon).padding(5.dp))
             Column(Modifier.weight(1f).padding(start = 6.dp, top = 4.dp)) {
@@ -185,17 +219,17 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
                     Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            VideoMenu(video, remove)
+            if (selected == null) VideoMenu(video, remove) else Checkbox(selected, null, Modifier.padding(12.dp))
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoGrid(
+internal fun VideoGrid(
     pager: Pager<Video>, modifier: Modifier = Modifier, compact: Boolean = false,
     header: (@Composable () -> Unit)? = null, empty: (@Composable () -> Unit)? = null,
-    remove: ((Video) -> Unit)? = null, listId: String? = null,
+    remove: ((Video) -> Unit)? = null, listId: String? = null, batch: BatchModel? = null,
 ) {
     val browser = LocalBrowser.current
     PullToRefreshBox(pager.refreshing, pager::refresh, modifier) {
@@ -207,7 +241,12 @@ fun VideoGrid(
         ) {
             if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
             itemsIndexed(pager.items, key = { index, video -> "${video.id}:${video.entryId}:$index" }) { index, video ->
-                VideoCard(video, compact, remove?.let { { it(video) } }) { if (listId != null) browser.watch(video, listId, index) else browser.openCard(video) }
+                val picks = batch?.takeIf { it.selecting }
+                VideoCard(video, compact, remove?.let { { it(video) } }, picks?.selected?.contains(video.id)) {
+                    if (picks != null) picks.toggle(video.id)
+                    else if (listId != null) browser.watch(video, listId, index)
+                    else browser.openCard(video)
+                }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 PageEnd(pager) {

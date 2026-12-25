@@ -93,6 +93,9 @@ fun Recommendations() {
         return
     }
     val settings = snapshot.settings
+    LaunchedEffect(settings) {
+        settings.text("availability")?.let(browser.preferences::indicators)
+    }
     var topic by rememberSaveable { mutableStateOf<String?>(null) }
     val topics = remember(snapshot) { snapshot.items.mapNotNull { it.topic }.distinct() }
     val active = topic?.takeIf { it in topics }

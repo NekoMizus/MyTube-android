@@ -22,6 +22,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.data.Playlist
+import io.github.nekomizus.mytube.data.allVideos
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -78,13 +80,17 @@ fun PlaylistScreen(id: String) {
     val browser = LocalBrowser.current
     val api = browser.api
     val context = LocalContext.current
-    val content = pager(id to browser.playlistVersion) { api.playlist(id, it) }
+    val batch = viewModel<BatchModel>()
+    val content = pager(Triple(id, browser.playlistVersion, browser.catalogVersion)) { api.playlist(id, it) }
     var removing by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     Column {
         Header(stringResource(R.string.playlists), back = true)
+        if (browser.viewer.canDownload) Box(Modifier.padding(horizontal = 12.dp)) {
+            BatchActions(batch) { allVideos { api.playlist(id, it) } }
+        }
         VideoGrid(
-            content, Modifier.weight(1f).fillMaxWidth(), compact = true, listId = id,
+            content, Modifier.weight(1f).fillMaxWidth(), compact = true, listId = id, batch = batch,
             header = {
                 content.playlist?.let {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

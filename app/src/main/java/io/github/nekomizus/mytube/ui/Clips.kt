@@ -21,7 +21,7 @@ fun ClipsScreen() {
     if (!browser.viewer.fullSession) return
     val context = LocalContext.current
     val api = browser.api
-    val clips = pager(browser.clipVersion, "clips", api::clips)
+    val clips = pager(browser.clipVersion, "clips", load = api::clips)
     var deleting by remember { mutableStateOf<Clip?>(null) }
     var busy by remember { mutableStateOf(false) }
     Column {

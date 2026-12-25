@@ -1,0 +1,60 @@
+<resources>
+    <string name="add_channel">Add a channel</string>
+    <string name="channel_address">Channel URL, @handle or ID</string>
+    <string name="add_channel_info">Save the creator and upload list from %1$s. Videos stay on the source until you request a download.</string>
+    <string name="provider_missing">This provider is unavailable on this server.</string>
+    <string name="update_source">Choose a source</string>
+    <string name="channel_actions">Channel actions</string>
+    <string name="refresh_profile">Update metadata</string>
+    <string name="refresh_videos">Update video list</string>
+    <string name="get_shorts">Get Shorts</string>
+    <string name="get_playlists">Get playlists</string>
+    <string name="import_playlist">Import playlist</string>
+    <string name="imported_playlist">View playlist</string>
+    <string name="empty_directory">No playlists listed yet</string>
+    <string name="uploads">Videos</string>
+    <string name="latest">Latest</string>
+    <string name="popular">Popular</string>
+    <string name="oldest">Oldest</string>
+    <string name="download_all">Download all</string>
+    <string name="select_videos">Select videos</string>
+    <string name="select_tab">Select all in this tab</string>
+    <string name="clear_picks">Clear selection</string>
+    <string name="end_selection">Exit selection</string>
+    <plurals name="picked_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="download_picks">Download selected</string>
+    <string name="review_downloads">Review downloads</string>
+    <string name="channel_coverage">Includes all saved uploads, Shorts and merged sources.</string>
+    <string name="unique_media">Each missing video counts once toward server limits.</string>
+    <plurals name="missing_count">
+        <item quantity="one">%1$d missing video</item>
+        <item quantity="other">%1$d missing videos</item>
+    </plurals>
+    <plurals name="skipped_provider">
+        <item quantity="one">%1$d video uses an unavailable provider and will be skipped.</item>
+        <item quantity="other">%1$d videos use unavailable providers and will be skipped.</item>
+    </plurals>
+    <string name="queue_progress">Processed %1$d of %2$d</string>
+    <plurals name="waiting_queue">
+        <item quantity="one">Queue busy. Retrying after %1$d second.</item>
+        <item quantity="other">Queue busy. Retrying after %1$d seconds.</item>
+    </plurals>
+    <string name="stop_batch">Stop submitting</string>
+    <string name="limit_reached">Server limit reached</string>
+    <string name="keep_jobs">Stopping leaves accepted jobs in Server downloads.</string>
+    <string name="hide_job">Run in background</string>
+    <string name="submitting">Sending request…</string>
+    <string name="job_running">In progress</string>
+    <string name="retry_download">Retry download</string>
+    <string name="media_ready">Ready on server</string>
+    <string name="asset_actions">Update video assets</string>
+    <string name="get_thumbnail">Get thumbnail</string>
+    <string name="get_comments">Update comments</string>
+    <string name="get_subtitles">Get subtitles</string>
+    <string name="get_dub">Get dub</string>
+    <string name="track_language">Language code</string>
+    <string name="language_example">Use a language code such as en or pt-BR.</string>
+</resources>

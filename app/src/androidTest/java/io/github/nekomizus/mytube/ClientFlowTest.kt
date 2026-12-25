@@ -8,7 +8,9 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONObject
 import org.junit.Assert.*
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -166,5 +168,140 @@ class ClientFlowTest {
         tap("Shorts")
         waitFor("Your session expired or was revoked. Sign in again.")
         assertNull(store.load())
+    }
+
+    @Test fun importsCreatorsAndStopsAfterTheAcceptedBatchPrefix() {
+        val youtube = "UCaaaaaaaaaaaaaaaaaaaaaa"
+        val nico = "https://www.nicovideo.jp/user/42"
+        val requests = CopyOnWriteArrayList<JSONObject>()
+        val batches = CopyOnWriteArrayList<JSONObject>()
+        val video = """{"id":"11111111111","title":"First upload","channel":{"id":"$youtube"},"downloaded":false}"""
+        val short = """{"id":"22222222222","title":"A short","channel":{"id":"$youtube"},"is_short":true,"downloaded":false}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val response = MockResponse()
+                val path = url.encodedPath.removePrefix("/api/v1/")
+                return response.setBody(when (path) {
+                    "info" -> """{"server":"MyTube","version":"1.3","api_version":"v1","providers":["nico","youtube"],"signup":"closed"}"""
+                    "me" -> """{"id":1,"username":"viewer","scopes":["library:read","downloads:write"]}"""
+                    "videos", "channels", "channels/nv:42/videos" -> """{"items":[]}"""
+                    "channels/nv:42" -> """{"id":"nv:42","name":"Nico creator"}"""
+                    "channels/$youtube" -> """{"id":"$youtube","name":"Studio","layout":"combined","sources":[
+                        {"id":"$youtube","name":"Studio","handle":"@studio"},{"id":"nv:42","name":"Other"}]}"""
+                    "channels/$youtube/videos" -> if (url.queryParameter("offset") == "0")
+                        """{"items":[$video,$video],"pagination":{"offset":0,"more":true}}"""
+                        else """{"items":[$short]}"""
+                    "channels/$youtube/playlists" -> """{"items":[{"id":"ytPL123","title":"Series","imported":false}]}"""
+                    "downloads" -> {
+                        val job = JSONObject(request.body.readUtf8())
+                        requests.add(job)
+                        val id = if (job.optString("channel") in listOf(nico, "nv:42")) "nv:42" else youtube
+                        if (job.optString("kind") == "subtitles" && requests.count { it.optString("kind") == "subtitles" } > 1) {
+                            """{"cached":true,"result":{"video_id":"11111111111"}}"""
+                        } else if (job.optString("kind") == "subtitles" || job.optString("channel") == "@studio") {
+                            response.setResponseCode(202).setHeader("Retry-After", "1")
+                            """{"id":${if (job.optString("kind") == "subtitles") 8 else 7}}"""
+                        } else """{"cached":true,"result":{"channel_id":"$id"}}"""
+                    }
+                    "jobs/7" -> """{"id":7,"kind":"channel","state":"done","result":{"channel_id":"$youtube"}}"""
+                    "jobs/8" -> """{"id":8,"kind":"subtitles","state":"failed","error":{"message":"No such track"}}"""
+                    "downloads/batch" -> {
+                        batches.add(JSONObject(request.body.readUtf8()))
+                        """{"processed":1,"retry_after":60,"message":"Full"}"""
+                    }
+                    "jobs/availability" -> if (batches.isEmpty()) """{"user":1,"videos":{}}"""
+                        else """{"user":1,"videos":{"11111111111":"queued"}}"""
+                    "jobs" -> """{"items":[{"id":9,"kind":"video","video_id":"11111111111","state":"queued"}]}"""
+                    else -> return response.setResponseCode(404)
+                })
+            }
+        }
+
+        fun icon(description: String) = compose.onNodeWithContentDescription(description).performClick()
+        fun add(target: String) {
+            waitFor("Subscription uploads")
+            icon("Add a channel")
+            compose.onNode(hasSetTextAction()).performTextReplacement(target)
+            tap("Add a channel")
+            waitFor("Select videos")
+        }
+        fun refresh(label: String, source: String? = null) {
+            val count = requests.size
+            icon("Channel actions")
+            tap(label)
+            if (source != null) tap(source)
+            compose.waitUntil(5000) { requests.size > count && compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        }
+        enterAddress(server.port)
+        compose.onNodeWithText("Use app token").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("mt_" + "t".repeat(43))
+        compose.onNode(hasSetTextAction()).performImeAction()
+        waitFor("Channels")
+        tap("Channels")
+        add(nico)
+        waitFor("Nico creator")
+        refresh("Update metadata")
+        refresh("Update video list")
+        icon("Back")
+        add("@studio")
+        refresh("Update metadata", "YouTube · Studio · @studio")
+        refresh("Update video list", "Nico · Other · nv:42")
+        tap("Playlists")
+        waitFor("Import playlist")
+        tap("Get playlists")
+        tap("YouTube · Studio · @studio")
+        compose.waitUntil(5000) { requests.size == 7 }
+        tap("Shorts")
+        tap("Get Shorts")
+        compose.waitUntil(5000) { requests.size == 8 }
+        assertEquals(listOf("add","metadata","videos","add","metadata","videos","playlists","shorts"),
+            requests.map { it.getString("action") })
+        assertTrue(requests.all { it.getString("kind") == "channel" })
+        assertEquals(nico, requests[0].getString("channel"))
+        assertEquals("@studio", requests[3].getString("channel"))
+        assertEquals(youtube, requests[4].getString("channel"))
+        assertEquals("nv:42", requests[5].getString("channel"))
+        assertTrue(batches.isEmpty())
+
+        tap("Download all")
+        waitFor("2 missing videos")
+        tap("Cancel")
+        tap("Select videos")
+        icon("Select all in this tab")
+        waitFor("1 selected")
+        tap("Videos")
+        tap("Latest")
+        tap("Popular")
+        icon("Select all in this tab")
+        waitFor("2 selected")
+        compose.activityRule.scenario.recreate()
+        waitFor("2 selected")
+        icon("Download selected")
+        waitFor("2 missing videos")
+        tap("Download to server")
+        waitFor("Processed 1 of 2")
+        tap("Stop submitting")
+        waitFor("1 selected")
+        icon("Downloads")
+        waitFor("video · Queued")
+        icon("Back")
+        waitFor("1 selected")
+        icon("Exit selection")
+        compose.onNodeWithContentDescription("More options").performScrollTo().performClick()
+        tap("Update video assets")
+        compose.onNodeWithText("Update comments").assertDoesNotExist()
+        tap("Get subtitles")
+        compose.onNode(hasSetTextAction()).performTextReplacement("es")
+        tap("Get subtitles")
+        waitFor("No such track")
+        tap("Retry")
+        compose.waitUntil(5000) { requests.size == 10 && compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        assertEquals("es", requests.last().getString("language"))
+        assertEquals("""["11111111111","22222222222"]""", batches.single().getJSONArray("video_ids").toString())
+        icon("Back")
+        waitFor("Subscription uploads")
+        changeInstance()
+        confirmSignOut()
     }
 }

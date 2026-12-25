@@ -116,7 +116,7 @@ class Api(
     suspend fun channels(offset: Int) = get(instance.api("channels").page(offset)).page(::channel)
     suspend fun channel(id: String) = channel(get(instance.api("channels", id)))
     suspend fun channelVideos(id: String, offset: Int) =
-        get(instance.api("channels", id, "videos").page(offset)).page(::video)
+        get(instance.api("channels", id, "videos").query("offset" to offset, "limit" to 100)).page(::video)
 
     suspend fun playlists(offset: Int) = get(instance.api("playlists").page(offset)).page(::playlist)
     suspend fun playlist(id: String, offset: Int): Page<Video> {
@@ -138,10 +138,7 @@ class Api(
         http.request(instance.api("playlists", playlistId, "items", entryId.toString()), "DELETE")
     }
 
-    suspend fun download(id: String): Download {
-        val res = post(instance.api("downloads"), JSONObject().put("kind", "video").put("video_id", id))
-        return Download(if (res.data.optBoolean("cached")) null else res.data.getLong("id"), res.retrySeconds)
-    }
+    suspend fun download(id: String) = submit(DownloadRequest("video", id))
 
     suspend fun jobs(offset: Int) = get(instance.api("jobs").page(offset)).page { job(it) }
     suspend fun job(id: Long): Job {
@@ -153,6 +150,12 @@ class Api(
         data.getLong("id"), data.getString("kind"),
         data.text("video_id") ?: data.text("channel") ?: data.text("playlist_id") ?: data.optString("dataset"),
         data.getString("state"), data.optJSONObject("error")?.text("message"), data.optBoolean("downloaded"), retrySeconds,
+        data.resultId(), data.text("action"), data.text("language"), data.optJSONObject("progress")?.let { progress ->
+            val count = progress.count("completed")
+            val total = progress.count("total")
+            listOfNotNull(progress.text("stage"), count?.let { if (total == null) "$it" else "$it / $total" })
+                .joinToString(" · ").ifBlank { null }
+        },
     )
 
     private fun playlist(data: JSONObject) = Playlist(
@@ -161,11 +164,12 @@ class Api(
         data.text("description"),
     )
 
-    private fun channel(data: JSONObject) = Channel(
+    private fun channel(data: JSONObject): Channel = Channel(
         data.text("id"), data.text("name") ?: data.text("handle").orEmpty(), data.text("handle"),
         instance.media(data.text("avatar"), artwork = true),
         data.optBoolean("verified") || data.optBoolean("channel_is_verified"),
         instance.media(data.text("banner"), artwork = true), data.text("description"), data.count("channel_follower_count"),
+        data.text("layout"), data.optJSONArray("sources")?.mapItems(::channel).orEmpty(),
     )
 
     private fun video(data: JSONObject) = Video(
@@ -175,6 +179,6 @@ class Api(
         data.text("upload_date"), data.optBoolean("is_short"), data.count("entry_id"), data.text("description"),
         data.optJSONArray("chapters")?.mapItems {
             Chapter(it.getString("title"), (it.getDouble("start_time") * 1000).toLong())
-        }.orEmpty(),
+        }.orEmpty(), data.count("timestamp"),
     )
 }

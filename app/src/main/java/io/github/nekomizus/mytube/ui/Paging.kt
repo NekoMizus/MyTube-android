@@ -36,15 +36,19 @@ class Pager<T> : ViewModel() {
     val more get() = next != null
     val refreshing get() = items.isNotEmpty() && loading && next == 0
     private var source: Any? = null
+    private var version = 0
     private var fetch: (suspend (Int) -> Page<T>)? = null
     private var task: Job? = null
 
-    fun attach(key: Any, load: suspend (Int) -> Page<T>) {
-        if (source == key) return
+    fun attach(key: Any, revision: Int, load: suspend (Int) -> Page<T>) {
+        if (source == key && revision == version) return
+        if (source != key) {
+            items = emptyList()
+            playlist = null
+        }
         source = key
+        version = revision
         fetch = load
-        items = emptyList()
-        playlist = null
         refresh()
     }
 
@@ -81,9 +85,9 @@ class Pager<T> : ViewModel() {
 }
 
 @Composable
-fun <T> pager(key: Any, name: String = "list", load: suspend (Int) -> Page<T>): Pager<T> {
+fun <T> pager(key: Any, name: String = "list", revision: Int = 0, load: suspend (Int) -> Page<T>): Pager<T> {
     val pager = viewModel<Pager<T>>(key = name) { Pager() }
-    LaunchedEffect(pager, key) { pager.attach(key, load) }
+    LaunchedEffect(pager, key, revision) { pager.attach(key, revision, load) }
     return pager
 }
 

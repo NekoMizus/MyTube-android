@@ -26,7 +26,9 @@ sealed interface SessionState {
     ) : SessionState
     data class SignIn(val server: Server, val notice: String? = null, val busy: Boolean = false) : SessionState
     data class Disconnected(val address: String, val error: String) : SessionState
-    class Online(val server: Server, val viewer: Viewer, val api: Api, val notice: String?) : SessionState {
+    class Online(val server: Server, val viewer: Viewer, val api: Api, val notice: String?,
+                 scope: kotlinx.coroutines.CoroutineScope) : SessionState {
+        internal val downloads = ServerDownloads(server, viewer, api, scope)
         val sleep = io.github.nekomizus.mytube.player.SleepTimer()
     }
 }
@@ -141,6 +143,7 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 // A late response from an old server cannot log out the new account.
                 if (login !== candidate || mutable.value !is SessionState.Online) return@launch
+                (mutable.value as SessionState.Online).downloads.close()
                 mutable.value = SessionState.Starting
                 forget()
                 mutable.value = SessionState.SignIn(server, app.getString(R.string.error_expired))
@@ -162,7 +165,7 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
             restored -> app.getString(R.string.account_restored)
             else -> null
         }
-        mutable.value = SessionState.Online(server, viewer, api, notice)
+        mutable.value = SessionState.Online(server, viewer, api, notice, viewModelScope)
     }
 
     private suspend fun forget() {
@@ -185,6 +188,7 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
         val previous = mutable.value
         val saved = login ?: return
         if (previous !is SessionState.Online && previous !is SessionState.Disconnected) return
+        (previous as? SessionState.Online)?.downloads?.close()
         mutable.value = SessionState.Starting
         viewModelScope.launch {
             forget()

@@ -9,7 +9,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToLong
 
@@ -75,20 +74,8 @@ internal suspend fun Api.queueWatch(
     if (!viewer.canWatch || !viewer.canDownload || size <= 0) return
     val ids = (listOfNotNull(upcoming) + ranked.take(size.coerceAtMost(50)))
         .filterNot { it.downloaded || it.id == current || it.id in accepted }.map { it.id }.distinct()
-    var mode = if (ids.isNotEmpty() && ids.first() == upcoming?.id) "up_next" else "background"
-    var pending = ids
-    while (pending.isNotEmpty()) {
-        val body = JSONObject().put("video_ids", JSONArray(pending)).put("mode", mode)
-        val result = http.request(instance.api("downloads", "batch"), "POST", body).data
-        val count = result.getInt("processed")
-        if (count !in 0..pending.size) throw ApiError(0)
-        accepted.addAll(pending.take(count))
-        pending = pending.drop(count)
-        if (pending.isEmpty()) return
-        if (count > 0) mode = "background"
-        val retry = result.count("retry_after") ?: return
-        wait(retry.coerceIn(1, 86400) * 1000)
-    }
+    val mode = if (ids.isNotEmpty() && ids.first() == upcoming?.id) "up_next" else "background"
+    queueBatch(viewer, ids, mode, wait) { accepted.addAll(ids.take(it.processed)) }
 }
 
 @OptIn(UnstableApi::class)

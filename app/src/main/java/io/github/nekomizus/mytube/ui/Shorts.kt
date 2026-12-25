@@ -138,6 +138,7 @@ private fun ShortPlayer(video: Video, multiple: Boolean, next: () -> Unit) {
                 }
             }
             model.loading || model.video?.downloaded == true -> Loading()
+            browser.viewer.canDownload && !browser.supports(id) -> Text(stringResource(R.string.provider_missing))
             browser.viewer.canDownload -> Button(model::download) { Text(stringResource(R.string.download_video)) }
             else -> Text(stringResource(R.string.no_download_access))
         }

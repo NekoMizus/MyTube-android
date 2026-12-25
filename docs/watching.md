@@ -94,12 +94,46 @@ bar to seek. Each Short loops until you swipe. **Auto-scroll** advances
 when playback finishes. Use the side controls to save, comment or open
 the full player. A remote Short needs a server download before playback.
 
+## Channels
+
+With download access, open **Channels → +** and enter a YouTube channel
+URL, @handle or ID, or a Nico creator URL or ID such as `nv:419948`.
+Keep the progress dialog open to go straight to the saved profile.
+**Run in background** lets you keep browsing. Check **You → Server
+downloads** to open the result later.
+
+The channel menu has separate actions for **Update metadata** and
+**Update video list**. Choose a source on merged channels. **Shorts →
+Get Shorts** checks YouTube for short uploads. These actions save listings
+and artwork and preserve downloaded videos. Use **Latest**, **Popular**
+or **Oldest** to sort the entire tab.
+
+For YouTube channels and Nico users, **Playlists → Get playlists** checks
+the creator’s public lists. **Import playlist** saves the entries on
+your server. **View playlist** opens an imported list.
+
 ## Download to the server
 
-A cloud icon marks a video that still needs a download. Choose
-**Download to server** to queue it. Keep the video open to start playback
-when the job finishes, or check **You → Server downloads** later. The
-server stores the file. Playback on the phone requires a connection.
+When thumbnail indicators are visible, a cloud means a video needs
+downloading. A clock means queued, a down arrow means downloading,
+and a check means ready. For a warning icon,
+open the video menu and choose **Retry download**. To play as soon as a
+file is ready, open the video and tap **Download to server**. Playback
+on the phone requires a connection.
+
+On a channel or playlist, choose **Download all** to review the number
+of distinct missing videos. A channel includes Shorts and all merged
+sources. Use **Select videos** for a smaller batch. Picks stay selected
+across channel tabs and sorts. Tap the download arrow to review them.
+
+Keep the dialog open while submitting. If the queue fills, the app waits
+for space. **Stop submitting** leaves accepted requests in **You → Server
+downloads** and keeps the remaining picks. A server limit stops submission.
+
+Choose **Update video assets** in a video’s menu or on Watch to refresh
+metadata, get a thumbnail or update comments. Comments require comment
+access. Enter a language code such as `es` or `pt-BR` for subtitles or
+dubbed audio. The source must offer that track.
 
 With download access, playback also checks the top recommendation for
 missing media and gives the next playlist entry priority. In **You →

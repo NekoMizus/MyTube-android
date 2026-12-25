@@ -1,6 +1,5 @@
 package io.github.nekomizus.mytube.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -22,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +32,6 @@ import io.github.nekomizus.mytube.data.Channel
 import io.github.nekomizus.mytube.data.Filter
 import io.github.nekomizus.mytube.data.Page
 import io.github.nekomizus.mytube.data.watchLink
-import kotlinx.coroutines.CancellationException
 import java.text.NumberFormat
 
 @Composable
@@ -188,7 +185,7 @@ fun CollectionScreen(collection: Collection) {
         Collection.SAVED -> browser.activity.saved
     }
     val previews = if (collection == Collection.SAVED) browser.activity.previews else emptyMap()
-    val list = pager(ids to previews) { api.resolve(ids, it, previews) }
+    val list = pager(Triple(ids, previews, browser.catalogVersion)) { api.resolve(ids, it, previews) }
     Column {
         Header(stringResource(collection.label), back = true)
         VideoGrid(list, Modifier.weight(1f).fillMaxWidth(), compact = true, empty = {
@@ -218,11 +215,19 @@ fun ChannelsScreen() {
             Page(channels, (offset + batch.size).takeIf { it < ids.size })
         }
     }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    if (adding) AddChannelDialog { adding = false }
     Column {
-        Header(stringResource(R.string.channels)) { InboxButton() }
+        Header(stringResource(R.string.channels)) {
+            if (browser.viewer.canDownload && browser.session.server.providers.isNotEmpty()) {
+                ActionIcon(Icons.Rounded.Add, R.string.add_channel) { adding = true }
+            }
+            InboxButton()
+        }
         TextButton({ browser.open("uploads") }, Modifier.padding(horizontal = 12.dp)) {
             Icon(Icons.Outlined.Subscriptions, null)
-            Text("  Subscription uploads")
+            Spacer(Modifier.width(8.dp))
+            Text("Subscription uploads")
         }
         Choices(linkedMapOf(false to R.string.all, true to R.string.subscriptions), subscribed) { subscribed = it }
         PullToRefreshBox(content.refreshing, content::refresh, Modifier.fillMaxSize()) {
@@ -309,42 +314,5 @@ fun Description(value: String) {
         overflow = TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow) expandable = true })
     if (expandable || expanded) TextButton({ expanded = !expanded }) {
         Text(stringResource(if (expanded) R.string.show_less else R.string.show_more))
-    }
-}
-
-@Composable
-fun ChannelScreen(id: String) {
-    val api = LocalBrowser.current.api
-    val content = pager(id) { api.channelVideos(id, it) }
-    var profile by remember { mutableStateOf<Channel?>(null) }
-    var profileError by remember { mutableStateOf<Throwable?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(id, retry) {
-        profileError = null
-        try {
-            profile = api.channel(id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            profileError = e
-        }
-    }
-    Column {
-        Header(profile?.name ?: stringResource(R.string.channels), back = true)
-        VideoGrid(content, Modifier.weight(1f).fillMaxWidth(), header = {
-            profileError?.let { EmptyState(Icons.Outlined.CloudOff, LocalContext.current.message(it)) { retry++ } }
-            profile?.let { channel ->
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    channel.banner?.let { Artwork(it, Modifier.fillMaxWidth().aspectRatio(5f).clip(RoundedCornerShape(14.dp))) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Avatar(channel.name, channel.avatar, Modifier.size(60.dp))
-                        Column(Modifier.weight(1f)) { ChannelName(channel); ChannelDetails(channel) }
-                        SubscribeButton(id)
-                    }
-                    channel.description?.let { Description(it) }
-                    HorizontalDivider()
-                }
-            }
-        })
     }
 }

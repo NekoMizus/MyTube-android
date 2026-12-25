@@ -87,8 +87,9 @@ class Browser(
     val api get() = session.api
     val viewer get() = session.viewer
     var clipVersion by mutableIntStateOf(0)
-    var playlistVersion by mutableIntStateOf(0)
-    var catalogVersion by mutableIntStateOf(0)
+    internal val downloads get() = session.downloads
+    var playlistVersion by downloads::playlistVersion
+    var catalogVersion by downloads::catalogVersion
     private val previews = android.util.LruCache<String, Video>(24)
     fun preview(id: String): Video? = previews.get(id)
 
@@ -231,6 +232,7 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                         parts.getOrNull(2)?.toIntOrNull() ?: 0, selected != null)
                 }
             }
+            DownloadProgress()
             if (covered) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
                 SnackbarHost(snack)
             }

@@ -49,6 +49,13 @@ class Preferences(activity: ActivityStore) {
     var dark by flag("dark")
     var system by flag("system", true)
     var suggestions by flag("suggestions", true)
+    var indicators by mutableStateOf(prefs.getString("indicators", "both") ?: "both")
+        private set
+    fun indicators(mode: String) {
+        if (mode == indicators) return
+        indicators = mode
+        prefs.edit { putString("indicators", mode) }
+    }
 }
 
 class Alerts(private val api: Api) {
@@ -78,8 +85,18 @@ class Alerts(private val api: Api) {
 @Composable
 internal fun AccountUpdates(browser: Browser) {
     val store = browser.activity
-    if (!store.available) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    if (browser.viewer.canWatch && browser.viewer.canDownload) {
+        LaunchedEffect(browser, lifecycle, browser.downloads.queueVersion) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    optional { browser.downloads.refreshAvailability() }
+                    delay(5000)
+                }
+            }
+        }
+    }
+    if (!store.available) return
     LaunchedEffect(browser, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch {

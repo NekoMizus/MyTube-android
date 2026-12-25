@@ -21,6 +21,8 @@ data class Channel(
     val banner: String? = null,
     val description: String? = null,
     val followers: Long? = null,
+    val layout: String? = null,
+    val sources: List<Channel> = emptyList(),
 )
 
 data class Video(
@@ -36,6 +38,8 @@ data class Video(
     val entryId: Long? = null,
     val description: String? = null,
     val chapters: List<Chapter> = emptyList(),
+    val timestamp: Long? = null,
+    val listPosition: Long? = null,
 )
 
 data class Playlist(
@@ -63,7 +67,11 @@ data class Job(
     val error: String?,
     val ready: Boolean,
     val retrySeconds: Long,
+    val resultId: String? = null,
+    val action: String? = null,
+    val language: String? = null,
+    val progress: String? = null,
 )
-data class Download(val jobId: Long?, val retrySeconds: Long)
+data class Download(val jobId: Long?, val retrySeconds: Long, val resultId: String? = null)
 
 enum class Filter { ALL, DOWNLOADED, SHORTS, YOUTUBE, NICO }

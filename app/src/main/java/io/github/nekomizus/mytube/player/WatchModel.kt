@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.nekomizus.mytube.data.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class WatchModel(
@@ -114,23 +113,17 @@ class WatchModel(
 
     private suspend fun waitForDownload() {
         val download = job ?: return
-        val id = download.jobId
-        if (id != null) {
-            var seconds = download.retrySeconds
-            jobState = "queued"
-            while (true) {
-                delay(seconds * 1000)
-                val status = api.job(id)
-                if (status.ready || status.state == "done") break
-                if (status.state == "failed") {
-                    job = null
-                    throw ApiError(502, status.error)
-                }
-                jobState = status.state
-                seconds = status.retrySeconds
+        jobState = "queued"
+        try {
+            api.follow(download) {
+                jobState = it.state
+                job = if (it.state == "failed") null else download.copy(retrySeconds = it.retrySeconds)
             }
+            job = null
+        } catch (e: ApiError) {
+            if (e.status == 404) job = null
+            throw e
         }
-        job = null
     }
 
     fun queue(viewer: Viewer, upcoming: Video?, ranked: List<Video>, size: Int) {
@@ -148,6 +141,13 @@ class WatchModel(
     }
 
     fun stopQueue() { batch?.cancel() }
+
+    private var assetVersion = 0
+    fun refreshAssets(version: Int) {
+        if (version <= assetVersion) return
+        assetVersion = version
+        load()
+    }
 
     fun download() = load(download = true)
 
