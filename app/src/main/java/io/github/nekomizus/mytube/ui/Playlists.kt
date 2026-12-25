@@ -49,7 +49,7 @@ fun PlaylistsScreen() {
                 ActionIcon(Icons.Rounded.Add, R.string.create_playlist) { creating = true }
             }
         }
-        PullToRefreshBox(content.refreshing, content::refresh, Modifier.fillMaxSize()) {
+        PullToRefreshBox(content.refreshing, { browser.refreshBrowsing(); content.refresh() }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(content.items.distinctBy { it.id }, key = { it.id }) { list ->
                     ListItem(

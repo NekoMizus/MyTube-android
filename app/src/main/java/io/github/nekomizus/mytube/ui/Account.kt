@@ -55,7 +55,7 @@ class Preferences(activity: ActivityStore, continuous: MutableState<Boolean> = m
     var dark by flag("dark")
     var system by flag("system", true)
     var suggestions by flag("suggestions", true)
-    var indicators by mutableStateOf(prefs.getString("indicators", "both") ?: "both")
+    var indicators by mutableStateOf(prefs.getString("indicators", "undownloaded") ?: "undownloaded")
         private set
     fun indicators(mode: String) {
         if (mode == indicators) return
@@ -73,6 +73,11 @@ class Alerts(private val api: Api) {
     private fun update(data: JSONObject) {
         bells = data.strings("channels").toSet()
         unread = data.getInt("unread")
+    }
+    suspend fun navigation(activity: ActivityStore) = lock.withLock {
+        val data = api.http.request(api.instance.api("navigation").query("refresh" to false)).data
+        activity.resolveAliases(data.aliases())
+        data.optJSONObject("notifications")?.let(::update)
     }
     suspend fun refresh() = lock.withLock {
         update(api.http.request(api.instance.api("notifications")).data)
@@ -105,7 +110,9 @@ internal fun AccountUpdates(browser: Browser) {
     if (!store.available) return
     LaunchedEffect(browser, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { browser.discovery.refresh() }
             launch {
+                optional { browser.alerts.navigation(store) }
                 while (true) {
                     try {
                         browser.alerts.refresh()
@@ -135,7 +142,7 @@ internal fun AccountUpdates(browser: Browser) {
     }
 }
 
-private suspend fun Browser.refreshSync() {
+internal suspend fun Browser.refreshSync() {
     try {
         activity.refresh(api)
     } catch (e: CancellationException) {

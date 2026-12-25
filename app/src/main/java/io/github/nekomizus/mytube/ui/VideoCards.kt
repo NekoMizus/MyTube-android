@@ -130,6 +130,7 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
     val saved = video.id in browser.activity.saved
     var expanded by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     var assets by remember { mutableStateOf(false) }
     val state = video.mediaState(browser.downloads.states)
     Box {
@@ -164,6 +165,11 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
                     onClick = { expanded = false; browser.channel(id) },
                 )
             }
+            if (browser.activity.available) DropdownMenuItem(
+                text = { Text(stringResource(R.string.duplicate_action)) },
+                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                onClick = { expanded = false; reporting = true },
+            )
             if (browser.viewer.fullSession && remove == null) DropdownMenuItem(
                 text = { Text("Not interested") },
                 leadingIcon = { Icon(Icons.Outlined.Block, null) },
@@ -176,6 +182,7 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
             )
         }
     }
+    if (reporting) DuplicateDialog(ReportKind.VIDEO, video.id) { reporting = false }
     if (assets) AssetDialog(video.id) { assets = false }
     if (adding) PlaylistDialog(video.id) { adding = false }
 }
@@ -229,10 +236,11 @@ fun VideoCard(video: Video, compact: Boolean = false, remove: (() -> Unit)? = nu
 internal fun VideoGrid(
     pager: Pager<Video>, modifier: Modifier = Modifier, compact: Boolean = false,
     header: (@Composable () -> Unit)? = null, empty: (@Composable () -> Unit)? = null,
-    remove: ((Video) -> Unit)? = null, listId: String? = null, batch: BatchModel? = null,
+    snapshot: Boolean = false, remove: ((Video) -> Unit)? = null, listId: String? = null, batch: BatchModel? = null,
 ) {
     val browser = LocalBrowser.current
-    PullToRefreshBox(pager.refreshing, pager::refresh, modifier) {
+    val window = if (snapshot) pageWindow(pager.items.size) else null
+    PullToRefreshBox(pager.refreshing, { browser.refreshBrowsing(); pager.refresh() }, modifier) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(if (compact) 448.dp else 324.dp),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp, top = 6.dp),
@@ -240,7 +248,7 @@ internal fun VideoGrid(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-            itemsIndexed(pager.items, key = { index, video -> video.entryId ?: "${video.id}:$index" }) { _, video ->
+            itemsIndexed(window?.let { pager.items.take(it.limit) } ?: pager.items, key = { _, video -> video.entryId ?: video.id }) { _, video ->
                 val picks = batch?.takeIf { it.selecting }
                 VideoCard(video, compact, remove?.let { { it(video) } }, picks?.selected?.contains(video.pickKey)) {
                     if (picks != null) picks.toggle(video.pickKey)
@@ -249,7 +257,7 @@ internal fun VideoGrid(
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                PageEnd(pager) {
+                PageEnd(pager, window) {
                     if (empty != null) empty()
                     else EmptyState(Icons.Outlined.VideoLibrary, stringResource(R.string.no_videos),
                         stringResource(R.string.no_videos_tip))

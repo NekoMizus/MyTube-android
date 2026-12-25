@@ -2,6 +2,10 @@ package io.github.nekomizus.mytube
 
 import io.github.nekomizus.mytube.data.*
 import io.github.nekomizus.mytube.ui.Preferences
+import io.github.nekomizus.mytube.ui.Discovery
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import io.github.nekomizus.mytube.player.EndMode
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -117,5 +121,59 @@ class ActivityStoreTest {
     @Test fun webVttParserRespectsSettingsMarkupAndMilliseconds() {
         val data = "WEBVTT\n\n1\n00:00:01.005 --> 00:00:02.005 align:start\n<b>Hello</b>\n"
         assertEquals(Cue(Segment(1005, 2005), "Hello"), parseTranscript(data.encodeToByteArray()).single())
+    }
+    @Test fun navigationUnifiesOldHistoryAndSubscriptionsOnlyForThisAccount() {
+        val activity = store()
+        activity.played("kept")
+        activity.played("old")
+        activity.setPosition("old", 1234)
+        activity.toggleSaved("old")
+        activity.toggleLike("old")
+        activity.toggleSubscription("@Other")
+        val aliases = org.json.JSONObject("""{"redirects":{"old":"kept"},"channels":[
+            {"channel_id":"studio","sources":[{"channel_id":"studio"},{"channel_id":"alt","uploader_id":"@other"}]}]}""").aliases()
+        activity.resolveAliases(aliases)
+        assertEquals(listOf("kept"), activity.history)
+        assertEquals(1234L, activity.position("kept"))
+        assertEquals(listOf("kept"), activity.liked)
+        assertEquals(listOf("kept"), activity.saved)
+        assertEquals(listOf("studio"), activity.subscriptions)
+        assertTrue("alt" in activity.signals().subscriptions)
+        assertEquals(listOf("studio"), store().subscriptions)
+        assertTrue(store(uid = 2).history.isEmpty())
+        activity.toggleSubscription(aliases.channel("alt"))
+        assertTrue(activity.subscriptions.isEmpty())
+    }
+    @Test fun refreshedPolicyOverridesFeedDefaultsAndScopedTokensSkipAccountCalls() = runBlocking {
+        MockWebServer().use { server ->
+            val api = Api(Instance.parse(server.url("/").toString()))
+            val prefs = Preferences(store())
+            val scoped = Discovery(api, false, prefs)
+            scoped.refresh()
+            scoped.refreshLayout()
+            scoped.chooseLayout(SearchLayout.SEQUENTIAL)
+            assertTrue(scoped.infinite)
+            assertEquals(0, server.requestCount)
+
+            val session = Discovery(api, true, prefs)
+            server.enqueue(MockResponse().setResponseCode(404))
+            session.refresh()
+            assertTrue(session.infinite)
+            fun settings(enabled: Boolean, mode: String) = MockResponse().setBody("""
+                {"display":{"availability":"$mode"},"rules":{"page_size":{"value":3},
+                 "infinite_scroll":{"enabled":$enabled,"value":1}}}
+            """.trimIndent())
+            server.enqueue(settings(false, "disabled"))
+            session.refresh()
+            session.fallback(org.json.JSONObject("""{"infinite_scroll":true,"availability":"both"}"""))
+            assertFalse(session.infinite)
+            assertEquals("disabled", prefs.indicators)
+            assertEquals(3, session.pageSize)
+            server.enqueue(settings(true, "downloaded"))
+            session.refresh()
+            assertTrue(session.infinite)
+            assertEquals("downloaded", prefs.indicators)
+            repeat(3) { assertEquals("/api/v1/me/recommendations", server.takeRequest().path) }
+        }
     }
 }

@@ -98,7 +98,7 @@ internal fun QueueControls(
                         modifier = Modifier.semantics { selected = current }.clickable { expanded = false; select(video) },
                     )
                 }
-                item { PageEnd(queue) }
+                item { PageEnd(queue, feed = false) }
             }
         },
         confirmButton = { TextButton({ expanded = false }) { Text(stringResource(R.string.close_queue)) } },

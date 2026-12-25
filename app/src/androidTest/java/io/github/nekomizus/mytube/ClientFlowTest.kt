@@ -519,4 +519,136 @@ class ClientFlowTest {
         changeInstance()
         confirmSignOut()
     }
+    @Test fun discoveryKeepsPagesAcrossSourceAndLayoutChanges() {
+        val calls = CopyOnWriteArrayList<String>()
+        val reports = CopyOnWriteArrayList<JSONObject>()
+        val patches = CopyOnWriteArrayList<JSONObject>()
+        val layouts = CopyOnWriteArrayList<String>()
+        val first = "11111111111"
+        val other = "22222222222"
+        val a = """{"id":"$first","title":"First result","channel":{},"downloaded":true}"""
+        val b = """{"id":"$other","title":"Second result","channel":{},"downloaded":true,"is_short":true}"""
+        val cards = """[{"id":"$first","title":"One","local":true,"topic":"Film","view_count":1},
+            {"id":"$other","title":"Two","local":true,"topic":"Film","view_count":50}]"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val response = MockResponse()
+                val path = url.encodedPath.removePrefix("/api/v1/")
+                calls.add(path)
+                return response.setBody(when (path) {
+                    "info" -> """{"server":"MyTube","version":"1.5","api_version":"v1","providers":["youtube","nico"],"signup":"closed"}"""
+                    "auth/login" -> """{"token":"$token"}"""
+                    "auth/logout" -> return response.setResponseCode(204)
+                    "me" -> """{"id":1,"username":"viewer","scopes":["library:read","session","search:remote"]}"""
+                    "me/recommendations" -> {
+                        if (request.method == "PATCH") {
+                            patches.add(JSONObject(request.body.readUtf8()))
+                            return response.setResponseCode(204)
+                        }
+                        val availability = if (patches.isEmpty()) "undownloaded" else "both"
+                        """{"display":{"availability":"$availability"},"groups":{"options":["infinite_scroll"],"blocks":[],"basic":[]},
+                            "rules":{"page_size":{"value":1},"infinite_scroll":{"value":0,"label":"Infinite scroll",
+                            "minimum":0,"maximum":1,"step":1,"enabled":true}}}"""
+                    }
+                    "home" -> """{"videos":$cards,"settings":{"blocks":{},"infinite_scroll":false,"weights":{"page_size":1}}}"""
+                    "library/choices" -> """{"videos":$cards}"""
+                    "duplicates" -> {
+                        reports.add(JSONObject(request.body.readUtf8()))
+                        """{"reported":${reports.size == 1}}"""
+                    }
+                    "me/search" -> {
+                        if (request.method == "PUT") {
+                            layouts.add(JSONObject(request.body.readUtf8()).getString("layout"))
+                            return response.setResponseCode(204)
+                        }
+                        """{"layout":"${layouts.lastOrNull() ?: "tabbed"}"}"""
+                    }
+                    "search" -> when {
+                        url.queryParameter("offset") == "0" -> """{"items":[$a],"pagination":{"more":true,"offset":0}}"""
+                        calls.count { it == "search" } == 2 -> return response.setResponseCode(503)
+                        else -> """{"items":[$a,$b]}"""
+                    }
+                    "search/youtube", "search/nico" -> """{"items":[{"id":"$other","title":"From $path","channel":{},"downloaded":false}]}"""
+                    "videos" -> if (url.queryParameter("short") == "true") """{"items":[$b]}""" else """{"items":[$a,$b]}"""
+                    else -> return response.setResponseCode(404)
+                })
+            }
+        }
+        fun choose(label: String) {
+            waitFor(label)
+            tap(label)
+        }
+        fun icon(name: String) = compose.onNodeWithContentDescription(name).performClick()
+        enterAddress(server.port)
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("viewer")
+        fields[1].performTextReplacement("test password")
+        fields[1].performImeAction()
+        choose("Film")
+        choose("Unwatched")
+        choose("Ranked")
+        choose("Views")
+        waitFor("Two")
+        compose.onNodeWithText("One").assertDoesNotExist()
+        icon("Recommendations")
+        choose("Both")
+        choose("Save")
+        waitFor("Preferences saved")
+        assertEquals("""{"display":{"availability":"both"}}""", patches.single().toString())
+        icon("Back")
+        waitFor("Two")
+        compose.onNodeWithText("Views").assertExists()
+        compose.onNodeWithText("Film").assertIsSelected()
+        compose.onNodeWithText("Unwatched").assertIsSelected()
+        compose.onNodeWithContentDescription("Ready on server").assertExists()
+        repeat(2) { count ->
+            icon("More options")
+            choose("Report as duplicate")
+            choose("One")
+            choose("Send report")
+            waitFor(if (count == 0) "Report sent for review" else "This pair was already reported")
+        }
+        assertEquals(listOf(other, other), reports.map { it.getString("first_id") })
+        assertTrue(reports.all { it.getString("second_id") == first && it.getString("kind") == "video" })
+        choose("Load more")
+        waitFor("One")
+        choose("On server")
+        waitFor("First result")
+        compose.onNode(hasText("Shorts") and hasAnySibling(hasText("Videos"))).performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("First result").fetchSemanticsNodes().isEmpty() }
+        waitFor("Second result")
+        icon("Search")
+        waitFor("Search MyTube")
+        fields[0].performTextReplacement("sample")
+        fields[0].performImeAction()
+        waitFor("Load more")
+        assertFalse(calls.any { it.startsWith("search/") })
+        assertEquals(1, calls.count { it == "search" })
+        choose("Load more")
+        choose("Retry")
+        waitFor("End of list")
+        compose.onAllNodesWithText("First result").assertCountEquals(1)
+        choose("YouTube")
+        waitFor("From search/youtube")
+        choose("Nico")
+        waitFor("From search/nico")
+        choose("Local")
+        waitFor("Second result")
+        choose("Layout · All tabbed")
+        choose("Sequential")
+        waitFor("Online sources")
+        choose("Local")
+        waitFor("From search/youtube")
+        choose("Layout · Sequential")
+        choose("Side-by-side")
+        waitFor("First result")
+        assertEquals(listOf("sequential","side-by-side"), layouts)
+        assertEquals(3, calls.count { it == "search" })
+        assertEquals(1, calls.count { it == "search/youtube" })
+        assertEquals(1, calls.count { it == "search/nico" })
+        icon("Back")
+        changeInstance()
+        confirmSignOut()
+    }
 }

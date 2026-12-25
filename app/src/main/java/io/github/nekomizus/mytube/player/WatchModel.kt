@@ -36,6 +36,7 @@ class WatchModel(
     val timeline = Timeline()
     private val accepted = mutableSetOf<String>()
     private var batch: kotlinx.coroutines.Job? = null
+    internal var uploads by mutableStateOf(emptyList<UploadInfo>())
     var queueSize by mutableIntStateOf(1)
     var resumeMs: Long? = link?.startMs ?: if (listId != null) 0L else null
     var recorded by mutableStateOf(false)

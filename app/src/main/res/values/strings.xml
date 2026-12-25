@@ -77,7 +77,6 @@
     <string name="unsupported_video_link">Paste a video link from this instance, YouTube or Nico.</string>
     <string name="clear_query">Clear search</string>
     <string name="query_limit">Use up to 200 characters.</string>
-    <string name="library">Library</string>
     <string name="on_server">On server</string>
     <string name="all">All</string>
     <string name="shorts">Shorts</string>

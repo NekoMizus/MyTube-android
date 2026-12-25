@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -35,7 +38,8 @@ class Pager<T> : ViewModel() {
         private set
     var failure by mutableStateOf<Throwable?>(null)
         private set
-    private var next by mutableStateOf<Int?>(0)
+    var next by mutableStateOf<Int?>(0)
+        private set
     val more get() = next != null
     val refreshing get() = items.isNotEmpty() && loading && next == 0
     private var source: Any? = null
@@ -44,6 +48,7 @@ class Pager<T> : ViewModel() {
     private var task: Job? = null
 
     fun attach(key: Any, revision: Int, load: suspend (Int) -> Page<T>) {
+        fetch = load
         if (source == key && revision == version) return
         if (source != key) {
             items = emptyList()
@@ -51,7 +56,6 @@ class Pager<T> : ViewModel() {
         }
         source = key
         version = revision
-        fetch = load
         refresh()
     }
 
@@ -83,7 +87,11 @@ class Pager<T> : ViewModel() {
                         return@launch
                     }
                 }
-                items = if (offset == 0) result.items else items + result.items
+                val combined = if (offset == 0) result.items else items + result.items
+                // Cursor progress belongs to the raw server page, even if all its videos
+                // resolve to already visible IDs. Playlist occurrences have their own keys.
+                items = if (header == null && combined.firstOrNull() is Video)
+                    combined.distinctBy { (it as Video).id } else combined
                 result.playlist?.let { playlist = it }
                 next = result.next?.takeIf { it > offset }
             } catch (e: CancellationException) {
@@ -103,16 +111,43 @@ fun <T> pager(key: Any, name: String = "list", revision: Int = 0, load: suspend 
     return pager
 }
 
+/** Local snapshots are sorted/filtered as a whole, then revealed one page at a time. */
+internal class PageWindow(val limit: Int, val more: Boolean, val advance: () -> Unit)
+
 @Composable
-fun PageEnd(pager: Pager<*>, empty: @Composable () -> Unit = {}) {
+internal fun pageWindow(total: Int, vararg keys: Any?): PageWindow {
+    val size = LocalBrowser.current.discovery.pageSize
+    var pages by rememberSaveable(size, *keys) { mutableIntStateOf(1) }
+    val limit = size * pages
+    return PageWindow(limit, limit < total) { pages++ }
+}
+
+@Composable
+private fun ContinuePage(auto: Boolean, cursor: Int?, advance: () -> Unit) {
+    if (auto) LaunchedEffect(cursor) { advance() }
+    else OutlinedButton(advance) { Text(stringResource(R.string.load_more)) }
+}
+
+@Composable
+internal fun EndLabel() {
+    Text(stringResource(R.string.end_of_list), Modifier.fillMaxWidth().padding(16.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+internal fun PageEnd(
+    pager: Pager<*>, window: PageWindow? = null, feed: Boolean = true,
+    isEmpty: Boolean = pager.items.isEmpty(), empty: @Composable () -> Unit = {},
+) {
     val failure = pager.failure
+    val auto = !feed || LocalBrowser.current.discovery.infinite
     when {
         failure != null -> EmptyState(Icons.Outlined.CloudOff, LocalContext.current.message(failure), action = pager::loadMore)
         pager.loading -> Loading(Modifier.fillMaxWidth().padding(32.dp))
-        pager.more -> {
-            LaunchedEffect(pager, pager.items.size) { pager.loadMore() }
-            OutlinedButton(pager::loadMore) { Text(stringResource(R.string.load_more)) }
-        }
-        pager.items.isEmpty() -> empty()
+        window?.more == true -> ContinuePage(auto, window.limit, window.advance)
+        pager.more -> ContinuePage(auto, pager.next, pager::loadMore)
+        isEmpty -> empty()
+        !auto -> EndLabel()
     }
 }

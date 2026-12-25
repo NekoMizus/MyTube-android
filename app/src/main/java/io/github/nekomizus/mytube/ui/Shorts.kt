@@ -50,7 +50,8 @@ fun ShortsScreen(initial: String?) {
             Page(first + page.items.filterNot { it.id == initial }, page.next)
         }
     }
-    val state = rememberPagerState { list.items.size }
+    val window = if (browser.viewer.fullSession) pageWindow(list.items.size, initial) else null
+    val state = rememberPagerState { minOf(window?.limit ?: Int.MAX_VALUE, list.items.size) }
     val scope = rememberCoroutineScope()
     val floating = (LocalActivity.current as? MainActivity)?.floating == true
     val route by browser.nav.currentBackStackEntryFlow.collectAsState(browser.nav.currentBackStackEntry)
@@ -62,8 +63,10 @@ fun ShortsScreen(initial: String?) {
                 val video = list.items[index]
                 if (index == state.settledPage && browser.playing == null &&
                     route?.destination?.route?.startsWith("shorts") == true) {
-                    LaunchedEffect(index, list.items.size) {
-                        if (index + 2 >= list.items.size && list.more) list.loadMore()
+                    LaunchedEffect(index, state.pageCount, browser.discovery.infinite) {
+                        if (browser.discovery.infinite && index + 2 >= state.pageCount && list.failure == null) {
+                            if (window?.more == true) window.advance() else if (list.more) list.loadMore()
+                        }
                     }
                     key(video.id) {
                         VideoScope {
@@ -76,6 +79,13 @@ fun ShortsScreen(initial: String?) {
                         }
                     }
                 } else Artwork(video.thumbnail, Modifier.fillMaxSize())
+            }
+            if (!floating && state.pageCount > 0 && state.settledPage == state.pageCount - 1 &&
+                (!browser.discovery.infinite || list.failure != null)) {
+                Surface(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 64.dp),
+                    color = Color.Black.copy(.7f), contentColor = Color.White, shape = MaterialTheme.shapes.large) {
+                    PageEnd(list, window)
+                }
             }
             if (!floating) Row(Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -176,7 +186,7 @@ private fun ShortPlayer(video: Video, multiple: Boolean, next: () -> Unit) {
         LazyColumn(Modifier.fillMaxHeight(.75f)) {
             item { PrivateComments(id) }
             items(page.items) { CommentRow(it) }
-            item { PageEnd(page) }
+            item { PageEnd(page, feed = false) }
         }
     }
 }

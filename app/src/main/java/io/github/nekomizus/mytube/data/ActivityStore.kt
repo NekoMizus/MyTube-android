@@ -142,6 +142,20 @@ class ActivityStore(context: Context, instance: Instance, private val viewer: Vi
         return ActivityData(rows)
     }
 
+    internal var aliases by mutableStateOf(Aliases())
+        private set
+
+    internal fun resolveAliases(incoming: Aliases) {
+        val updated = Aliases(aliases.videos + incoming.videos, aliases.channels + incoming.channels)
+        if (updated == aliases) return
+        aliases = updated
+        val rows = data.rows()
+        val resolved = rows.map(updated::resolve)
+        if (rows == resolved) return
+        data = ActivityData(resolved)
+        save()
+    }
+
     private fun save(progressOnly: Boolean = false) {
         prefs.edit {
             if (!connected && !prefs.contains("local")) {
@@ -264,7 +278,7 @@ class ActivityStore(context: Context, instance: Instance, private val viewer: Vi
         failure = null
         queue.clear()
         prefs.edit { remove("generation"); remove("remote"); remove("pending") }
-        data = local()
+        data = ActivityData(local().rows().map(aliases::resolve))
         save()
     }
     suspend fun disconnect(api: Api, erase: Boolean) = mutex.withLock {
@@ -308,7 +322,7 @@ class ActivityStore(context: Context, instance: Instance, private val viewer: Vi
                 } while (next != null)
                 // Edits made while reading must survive until their own write succeeds.
                 queue.forEach { rows.addAll(it.getJSONArray("changes").objects()) }
-                data = ActivityData(rows)
+                data = ActivityData(rows.map(aliases::resolve))
                 revision = version
                 failure = null
                 save()

@@ -1,6 +1,7 @@
 package io.github.nekomizus.mytube.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,7 +30,7 @@ import io.github.nekomizus.mytube.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class Uploads(val profile: Channel, val orders: Map<UploadSort, List<Video>>)
+private data class Uploads(val profile: Channel, val orders: Map<UploadSort, List<Video>>, val source: String?)
 private enum class Section { VIDEOS, SHORTS, PLAYLISTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,9 +41,10 @@ fun ChannelScreen(id: String) {
     val batch = viewModel<BatchModel>()
     val content = pager(id, "channel", browser.catalogVersion) {
         val profile = api.channel(id)
-        val uploads = api.uploads(profile, browser.viewer)
-        val orders = withContext(Dispatchers.Default) { sortedUploads(uploads) }
-        Page(listOf(Uploads(profile, orders)))
+        val uploads = api.channelUploads(profile, browser.viewer, id)
+        browser.activity.resolveAliases(uploads.aliases)
+        val orders = withContext(Dispatchers.Default) { sortedUploads(uploads.videos) }
+        Page(listOf(Uploads(profile, orders, uploads.source)))
     }
     val page = content.items.firstOrNull()
     val profile = page?.profile
@@ -50,16 +52,13 @@ fun ChannelScreen(id: String) {
     val ordered = page?.orders?.get(sort).orEmpty()
     val sources = profile?.origins.orEmpty()
     var sourceId by rememberSaveable { mutableStateOf<String?>(null) }
-    val source = when {
-        sourceId != null -> sources.find { it.id == sourceId }
-        profile?.layout == "tabs" -> {
-            val visible = if (browser.viewer.canDownload) sources else sources.filter { source ->
-                ordered.any { it.channel.id == source.id }
-            }
-            visible.find { it.id == id } ?: visible.firstOrNull()
-        }
-        else -> null
+    val tabbed = profile?.layout == "tabs"
+    val visibleSources = if (!tabbed || browser.viewer.canDownload) sources else sources.filter { source ->
+        ordered.any { it.channel.id == source.id }
     }
+    val source = if (tabbed) {
+        visibleSources.find { it.id == (sourceId ?: page?.source ?: id) } ?: visibleSources.firstOrNull()
+    } else sources.find { it.id == sourceId }
     val active = source?.let(::listOf) ?: sources
     var section by rememberSaveable { mutableStateOf(Section.VIDEOS) }
     val tabs = linkedMapOf(Section.VIDEOS to R.string.uploads)
@@ -69,6 +68,7 @@ fun ChannelScreen(id: String) {
     val shown = remember(ordered, source, tab) {
         ordered.filter { (source == null || it.channel.id == source.id) && it.short == (tab == Section.SHORTS) }
     }
+    val window = pageWindow(shown.size, source?.id, tab, sort)
     val directory = if (tab == Section.PLAYLISTS && profile?.id != null)
         pager(profile.id to source?.id, "directory", browser.catalogVersion) { offset ->
             val lists = api.creatorPlaylists(profile.id, source?.id, offset)
@@ -78,7 +78,9 @@ fun ChannelScreen(id: String) {
         Header(profile?.name ?: stringResource(R.string.channels), back = true) {
             if (browser.viewer.canDownload && profile != null) {
                 ActionIcon(Icons.Outlined.FileDownload, R.string.queue) { browser.open("downloads") }
-                ChannelMenu(active)
+            }
+            if (profile?.id != null && (browser.viewer.canDownload || browser.activity.available)) {
+                ChannelMenu(active, profile.id)
             }
         }
         if (profile == null) {
@@ -87,6 +89,7 @@ fun ChannelScreen(id: String) {
         }
         if (batch.selecting) BatchActions(batch, if (directory == null) shown else null, channel = true) { ordered }
         PullToRefreshBox(content.refreshing || directory?.refreshing == true, {
+            browser.refreshBrowsing()
             content.refresh()
             directory?.refresh()
         }, Modifier.fillMaxSize()) {
@@ -102,7 +105,15 @@ fun ChannelScreen(id: String) {
                             ChannelHeader(profile)
                             if (!batch.selecting) BatchActions(batch, channel = true) { ordered }
                             HorizontalDivider()
-                            if (sources.size > 1) SourcePicker(sources, source) { sourceId = it?.id.orEmpty() }
+                            if (tabbed) {
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    visibleSources.forEach { origin ->
+                                        FilterChip(source == origin, { sourceId = origin.id },
+                                            { SourceLabel(origin) }, Modifier.widthIn(max = 250.dp))
+                                    }
+                                }
+                            } else if (sources.size > 1) SourcePicker(sources, source) { sourceId = it?.id }
                             if (tabs.size > 1) Choices(tabs, tab) { section = it }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -121,13 +132,20 @@ fun ChannelScreen(id: String) {
                             }
                         }
                     } else {
-                        items(shown, key = { it.id }) { video ->
-                            VideoCard(video, selected = if (batch.selecting) video.id in batch.selected else null) {
-                                if (batch.selecting) batch.toggle(video.id) else browser.openCard(video)
+                        items(shown.take(window.limit), key = { it.id }) { video ->
+                            Column {
+                                if (source == null && sources.size > 1) {
+                                    sources.find { it.id == video.channel.id }?.let { SourceLabel(it) }
+                                }
+                                VideoCard(video, selected = if (batch.selecting) video.id in batch.selected else null) {
+                                    if (batch.selecting) batch.toggle(video.id) else browser.openCard(video)
+                                }
                             }
                         }
-                        if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                            EmptyState(Icons.Outlined.VideoLibrary, stringResource(R.string.no_videos))
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            if (content.failure == null) PageEnd(content, window, isEmpty = shown.isEmpty()) {
+                                EmptyState(Icons.Outlined.VideoLibrary, stringResource(R.string.no_videos))
+                            }
                         }
                     }
                 }
@@ -191,13 +209,21 @@ private fun SortPicker(sort: UploadSort, choose: (UploadSort) -> Unit) {
 }
 
 @Composable
-private fun ChannelMenu(active: List<Channel>) {
+private fun ChannelMenu(active: List<Channel>, id: String) {
+    val browser = LocalBrowser.current
+    var reporting by rememberSaveable { mutableStateOf(false) }
+    if (reporting) DuplicateDialog(ReportKind.CHANNEL, id) { reporting = false }
     var expanded by remember { mutableStateOf(false) }
     Box {
         ActionIcon(Icons.Rounded.MoreVert, R.string.channel_actions) { expanded = true }
         DropdownMenu(expanded, { expanded = false }) {
-            ChannelAction(active, "metadata") { expanded = false }
-            ChannelAction(active, "videos") { expanded = false }
+            if (browser.viewer.canDownload) {
+                ChannelAction(active, "metadata") { expanded = false }
+                ChannelAction(active, "videos") { expanded = false }
+            }
+            if (browser.activity.available) DropdownMenuItem(
+                { Text(stringResource(R.string.duplicate_action)) }, { expanded = false; reporting = true })
+
         }
     }
 }

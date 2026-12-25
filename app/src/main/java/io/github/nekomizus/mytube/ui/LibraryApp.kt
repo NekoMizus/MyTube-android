@@ -63,7 +63,15 @@ class Browser(
     continuous: MutableState<Boolean>,
 ) {
     val preferences = Preferences(activity, continuous)
+    internal val discovery = Discovery(session.api, activity.available, preferences)
     val alerts = Alerts(session.api)
+
+    fun refreshBrowsing() {
+        if (!activity.available) return
+        scope.launch { discovery.refresh() }
+        scope.launch { optional { alerts.navigation(activity) } }
+        if (activity.connected) scope.launch { refreshSync() }
+    }
     internal var timeline: io.github.nekomizus.mytube.player.Timeline? = null
     var playing by current
     var mini by minimized
@@ -225,6 +233,7 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                     composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!) }
                     composable("you") { ProfileScreen(signOut) }
                     composable("clips") { ClipsScreen() }
+                    composable("downloaded") { DownloadedScreen() }
                     composable("downloads") { DownloadsScreen() }
                     composable("collection/{name}") { CollectionScreen(Collection.valueOf(it.arguments!!.getString("name")!!)) }
                     composable("settings") { SettingsScreen(signOut) }

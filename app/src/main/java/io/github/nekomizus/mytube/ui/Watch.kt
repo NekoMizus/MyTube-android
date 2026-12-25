@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,8 +55,9 @@ fun WatchScreen(link: WatchLink, list: String?, entry: Long?, queue: Pager<Video
     val browser = LocalBrowser.current
     val owner = watchOwner(requireNotNull(browser.playing))
     val model = viewModel<WatchModel>(owner) {
-        WatchModel(browser.api, link.id, browser.preview(link.id), browser.viewer,
-            browser.session.server.providers, list, entry, link)
+        val id = browser.activity.aliases.video(link.id)
+        WatchModel(browser.api, id, browser.preview(id), browser.viewer,
+            browser.session.server.providers, list, entry, link.copy(id = id))
     }
     VideoScope { WatchContent(model, queue, tabs) }
 }
@@ -75,7 +77,8 @@ private fun WatchContent(model: WatchModel, queue: Pager<Video>?, tabs: Boolean)
     val target = browser.playing
     val prefs = browser.preferences
     val mode = prefs.endMode(list != null)
-    val related = if (video?.downloaded == true) recommendations(model, video.id) else null
+    val related = if (video != null && (video.downloaded || browser.activity.available && !model.loading))
+        recommendations(model, video.id) else null
     val ranked = remember(related?.items, browser.hidden, video?.id) {
         related?.items.orEmpty().filterNot { it.id == video?.id || it.id in browser.hidden }
     }
@@ -264,9 +267,12 @@ internal suspend fun optional(action: suspend () -> Unit) {
 private fun recommendations(model: WatchModel, id: String): Pager<Video> {
     val browser = LocalBrowser.current
     val api = browser.api
-    return pager(id to browser.catalogVersion, "related") { offset ->
+    return pager(Triple(id, model.video?.downloaded, browser.catalogVersion), "related") { offset ->
         if (!browser.viewer.fullSession) api.related(id, offset) else {
             val snapshot = api.snapshot("watch", id)
+            browser.activity.resolveAliases(snapshot.aliases)
+            model.uploads = snapshot.uploads
+            if (model.video?.downloaded != true) return@pager Page(emptyList())
             val signals = browser.activity.signals()
             val weights = snapshot.settings.getJSONObject("weights")
             model.queueSize = weights.optInt("watch_queue_size", 1).coerceIn(0, 50)
@@ -284,9 +290,14 @@ private fun WatchDetails(
 ) {
     val browser = LocalBrowser.current
     val api = browser.api
-    val profile = video.channel
     val viewer = browser.viewer
     val id = video.id
+    var source by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val metadata = model.uploads.find { it.video.id == source } ?: model.uploads.firstOrNull()
+    val display = metadata?.video ?: video
+    val profile = display.channel
+    var reporting by rememberSaveable(id) { mutableStateOf(false) }
+    if (reporting) DuplicateDialog(ReportKind.VIDEO, id) { reporting = false }
     var tab by rememberSaveable { mutableIntStateOf(R.string.up_next) }
     var adding by rememberSaveable { mutableStateOf(false) }
     val state = rememberLazyListState()
@@ -295,18 +306,36 @@ private fun WatchDetails(
     if (video.chapters.isNotEmpty()) tabs[R.string.chapters] = R.string.chapters
     tabs[R.string.transcript] = R.string.transcript
     val comments = if (viewer.canComment && tab == R.string.comments) pager(id, "comments", browser.downloads.assetUpdates[id] ?: 0) { api.comments(id, it) } else null
-    val related = suggestions.takeIf { tab == R.string.up_next }
+    val related = suggestions.takeIf { video.downloaded && tab == R.string.up_next }
+    val visible = remember(related?.items, cursor?.next?.id, browser.hidden) {
+        related?.items.orEmpty().filterNot { it.id == id || it.id == cursor?.next?.id || it.id in browser.hidden }
+    }
+    val window = if (viewer.fullSession) pageWindow(visible.size, id) else null
 
     LazyColumn(modifier, state = state, contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(video.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (metadata != null) {
+                    Text(stringResource(R.string.compare_uploads), style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        model.uploads.forEachIndexed { index, info ->
+                            val upload = info.video
+                            val site = stringResource(if (mediaProvider(upload.id) == "nico") R.string.nico else R.string.youtube)
+                            val label = if (index == 0) stringResource(R.string.retained_upload) else upload.channel.name
+                            FilterChip(metadata == info, { source = upload.id }, { Text("$label · $site · ${upload.id}") })
+                        }
+                    }
+                    Text(stringResource(R.string.retained_message), style = MaterialTheme.typography.bodySmall)
+                }
+                Text(display.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (queue != null && cursor != null && model.listId != null) {
                     QueueControls(queue, cursor, !video.downloaded || model.error != null || model.playbackFailed) {
                         browser.playEntry(it, model.listId)
                     }
                 }
-                val stats = videoStats(video)
+                val stats = listOfNotNull(videoStats(display).ifEmpty { null },
+                    metadata?.likes?.let { pluralStringResource(R.plurals.source_likes, it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), it) },
+                    metadata?.comments?.let { pluralStringResource(R.plurals.source_comments, it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), it) }).joinToString(" · ")
                 if (stats.isNotBlank()) Text(stats, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -338,7 +367,13 @@ private fun WatchDetails(
                 else WatchAction(Icons.Outlined.WatchLater, stringResource(
                     if (id in browser.activity.saved) R.string.remove_later else R.string.save_later
                 )) { browser.activity.toggleSaved(id, video) }
-                video.description?.let { Description(it) }
+                if (viewer.fullSession) WatchAction(Icons.Outlined.ContentCopy, stringResource(R.string.duplicate_action)) {
+                    reporting = true
+                }
+                key(display.id) {
+                    display.description?.let { Description(it) }
+                    if (metadata != null && metadata.tags.isNotEmpty()) Description(metadata.tags.joinToString(" · "))
+                }
                 if (video.downloaded) OutlinedButton({
                     tab = R.string.transcript
                     state.requestScrollToItem(1)
@@ -354,15 +389,15 @@ private fun WatchDetails(
         if (video.downloaded && comments != null) {
             item { PrivateComments(id) }
             items(comments.items) { CommentRow(it) }
-            item { PageEnd(comments) { EmptyState(Icons.AutoMirrored.Outlined.Comment, stringResource(R.string.no_comments)) } }
+            item { PageEnd(comments, feed = false) { EmptyState(Icons.AutoMirrored.Outlined.Comment, stringResource(R.string.no_comments)) } }
         }
         if (related != null) {
-            items(related.items.filterNot { it.id == cursor?.next?.id || it.id in browser.hidden }) { item ->
+            items(window?.let { visible.take(it.limit) } ?: visible, key = { it.id }) { item ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     VideoCard(item, compact = true) { browser.watch(item) }
                 }
             }
-            item { PageEnd(related) { EmptyState(Icons.Outlined.VideoLibrary, stringResource(R.string.no_related)) } }
+            item { PageEnd(related, window, isEmpty = visible.isEmpty()) { EmptyState(Icons.Outlined.VideoLibrary, stringResource(R.string.no_related)) } }
         }
         if (tab == R.string.chapters) items(video.chapters) { chapter ->
             ListItem(

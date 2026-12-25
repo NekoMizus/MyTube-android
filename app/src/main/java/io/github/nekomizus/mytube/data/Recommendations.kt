@@ -168,7 +168,27 @@ internal fun sections(ranked: List<Candidate>, blocks: JSONObject, state: Signal
         shorts != null && (shorts.optString("mode") != "unwatched" || it.id !in history)) }.map { it.video }, rows)
 }
 
-internal data class Snapshot(val items: List<Candidate>, val settings: JSONObject, val current: Candidate?)
+internal enum class HomeOrder { RANKED, UPLOAD_DATE, VIEWS }
+
+internal fun homeFeed(
+    ranked: List<Candidate>, blocks: JSONObject, state: Signals, hidden: Set<String>,
+    topic: String?, order: HomeOrder, unwatched: Boolean,
+): Feed {
+    val seen = if (unwatched) state.history.toSet() else emptySet()
+    val filtered = ranked.filter { (topic == null || it.topic == topic) && it.id !in hidden && it.id !in seen }
+    if (order == HomeOrder.RANKED) return sections(filtered, blocks, state)
+    // Explicit ordering is global. A personalized shelf would pull its picks out of order.
+    val shorts = blocks.optJSONObject("block_shorts")
+    val videos = filtered.filter { !it.video.short || shorts != null &&
+        (shorts.optString("mode") != "unwatched" || it.id !in state.history) }.map { it.video }
+    val sort = if (order == HomeOrder.VIEWS) UploadSort.POPULAR else UploadSort.LATEST
+    return Feed(sortedUploads(videos).getValue(sort), emptyList())
+}
+
+internal data class Snapshot(
+    val items: List<Candidate>, val settings: JSONObject, val current: Candidate?,
+    val aliases: Aliases, val uploads: List<UploadInfo>,
+)
 
 internal suspend fun Api.snapshot(path: String, id: String? = null): Snapshot {
     val url = when (path) {
@@ -181,11 +201,15 @@ internal suspend fun Api.snapshot(path: String, id: String? = null): Snapshot {
         fun candidate(row: JSONObject) = Candidate(instance.card(row), row)
         val rows = data.getJSONArray(if (path == "watch") "related" else "videos")
         Snapshot(rows.mapItems(::candidate).distinctBy { it.id }, data.getJSONObject("settings"),
-            data.optJSONObject("video")?.let(::candidate))
+            data.optJSONObject("video")?.let(::candidate), data.aliases(),
+            if (data.optJSONArray("alternates")?.length() ?: 0 > 0) {
+                (listOf(data.getJSONObject("video")) + data.getJSONArray("alternates").objects())
+                    .map(instance::uploadInfo).distinctBy { it.video.id }
+            } else emptyList())
     }
 }
 
 internal fun ActivityStore.signals(): Signals {
     val positions = history.filter { position(it) > 0 }.toSet()
-    return Signals(history, liked.toSet(), subscriptions.toSet(), positions, history.associateWith(::plays))
+    return Signals(history, liked.toSet(), aliases.subscriptions(subscriptions), positions, history.associateWith(::plays))
 }

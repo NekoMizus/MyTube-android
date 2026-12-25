@@ -70,7 +70,7 @@ class ChannelDownloadsTest {
             {"id":"a","channel_id":"$youtube","timestamp":100,"view_count":5,"local":true},
             {"id":"s","channel_id":"$youtube","timestamp":200,"is_short":true},
             {"id":"other","channel_id":"nv:invalid","view_count":500}]}""")
-        val uploads = api.uploads(channel, viewer.copy(scopes = viewer.scopes + "session"))
+        val uploads = api.channelUploads(channel, viewer.copy(scopes = viewer.scopes + "session"), youtube).videos
         server.takeRequest()
         assertEquals("/api/v1/home?channel=$youtube", server.takeRequest().path)
         val orders = sortedUploads(uploads)
@@ -87,7 +87,7 @@ class ChannelDownloadsTest {
         val other = item.replace("11111111111","22222222222")
         reply("""{"items":[$item,$item],"pagination":{"offset":0,"more":true}}""")
         reply("""{"items":[$other]}""")
-        val list = api.uploads(Channel(youtube, "Test"), viewer)
+        val list = api.channelUploads(Channel(youtube, "Test"), viewer, youtube).videos
         assertEquals(listOf("11111111111","22222222222"), list.map { it.id })
         for (offset in listOf("0", "2")) {
             val url = server.takeRequest().requestUrl!!

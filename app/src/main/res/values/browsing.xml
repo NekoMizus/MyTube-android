@@ -1,0 +1,38 @@
+<resources>
+    <string name="ranked">Ranked</string>
+    <string name="upload_date">Upload date</string>
+    <string name="view_order">Views</string>
+    <string name="unwatched">Unwatched</string>
+    <string name="end_of_list">End of list</string>
+    <string name="no_matching_videos">No videos match this filter</string>
+    <string name="availability">Video availability indicators</string>
+    <string name="undownloaded_only">Undownloaded only</string>
+    <string name="downloaded_only">Downloaded only</string>
+    <string name="both">Both</string>
+    <string name="disabled">Disabled</string>
+    <string name="layout_choice">Layout · %1$s</string>
+    <string name="side_by_side">Side-by-side</string>
+    <string name="sequential">Sequential</string>
+    <string name="tabbed">All tabbed</string>
+    <string name="local_results">Local</string>
+    <string name="provider_results">Online sources</string>
+    <string name="duplicate_action">Report as duplicate</string>
+    <string name="find_video">Find another saved video</string>
+    <string name="find_channel">Find another saved channel</string>
+    <string name="duplicate_send">Send report</string>
+    <string name="duplicate_sent">Report sent for review</string>
+    <string name="duplicate_exists">This pair was already reported</string>
+    <string name="duplicate_unavailable">Both items must be saved in this library.</string>
+    <string name="duplicate_change">Choose another</string>
+    <string name="retained_upload">Kept upload</string>
+    <string name="compare_uploads">Compare uploads</string>
+    <string name="retained_message">Playback and comments stay on the kept upload.</string>
+    <plurals name="source_likes">
+        <item quantity="one">%1$,d like</item>
+        <item quantity="other">%1$,d likes</item>
+    </plurals>
+    <plurals name="source_comments">
+        <item quantity="one">%1$,d comment</item>
+        <item quantity="other">%1$,d comments</item>
+    </plurals>
+</resources>

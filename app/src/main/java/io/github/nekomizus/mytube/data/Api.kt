@@ -65,11 +65,11 @@ class Api(
         post(instance.api("auth", "logout"), JSONObject())
     }
 
-    suspend fun videos(offset: Int, filter: Filter = Filter.ALL): Page<Video> {
+    suspend fun videos(offset: Int, filter: Filter = Filter.ALL, short: Boolean? = null): Page<Video> {
         val url = instance.api("videos").page(offset)
         return get(when (filter) {
             Filter.ALL -> url
-            Filter.DOWNLOADED -> url.query("downloaded" to true)
+            Filter.DOWNLOADED -> url.query("downloaded" to true, "short" to short)
             Filter.SHORTS -> url.query("short" to true)
             Filter.YOUTUBE, Filter.NICO -> url.query("provider" to filter.name.lowercase())
         }).page(::video)

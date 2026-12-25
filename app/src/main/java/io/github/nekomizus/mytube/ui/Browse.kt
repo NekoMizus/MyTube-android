@@ -31,7 +31,9 @@ import io.github.nekomizus.mytube.R
 import io.github.nekomizus.mytube.data.Channel
 import io.github.nekomizus.mytube.data.Filter
 import io.github.nekomizus.mytube.data.Page
+import io.github.nekomizus.mytube.data.matchingPage
 import io.github.nekomizus.mytube.data.watchLink
+import io.github.nekomizus.mytube.data.channelLink
 import java.text.NumberFormat
 
 @Composable
@@ -73,6 +75,7 @@ fun HomeScreen() {
             filter = it
         }
         if (active == Filter.ALL && browser.viewer.fullSession) Recommendations()
+        else if (active == Filter.DOWNLOADED) DownloadedScreen(header = false)
         else key(active) {
             VideoGrid(pager(active to browser.catalogVersion) { api.videos(it, active) }, Modifier.weight(1f).fillMaxWidth())
         }
@@ -87,21 +90,22 @@ fun SearchScreen() {
     val request = remember { FocusRequester() }
     var input by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
-    var provider by rememberSaveable { mutableStateOf<String?>(null) }
+    var submission by rememberSaveable { mutableIntStateOf(0) }
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
     fun search() {
         val term = input.trim()
         if (term.isEmpty()) return
         if (term.startsWith("https://", true) || term.startsWith("http://", true)) {
             val id = api.instance.watchLink(term)
-            if (id == null) {
+            val channel = api.instance.channelLink(term)
+            if (id == null && channel == null) {
                 error = R.string.unsupported_video_link
                 return
             }
             focus.clearFocus()
             input = ""
             query = ""
-            browser.watch(id)
+            if (id != null) browser.watch(id) else browser.channel(requireNotNull(channel))
             return
         }
         if (term.codePointCount(0, term.length) > 200) {
@@ -109,10 +113,14 @@ fun SearchScreen() {
             return
         }
         browser.activity.searched(term)
+        submission++
         query = term
         focus.clearFocus()
     }
-    LaunchedEffect(Unit) { if (query.isEmpty()) request.requestFocus() }
+    LaunchedEffect(Unit) {
+        if (query.isEmpty()) request.requestFocus()
+        if (browser.viewer.canSearch) optional { browser.discovery.refreshLayout() }
+    }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -141,17 +149,8 @@ fun SearchScreen() {
             )
         }
         error?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
-        if (browser.viewer.canSearch) {
-            val options = linkedMapOf<String?, Int>(null to R.string.library)
-            if ("youtube" in browser.session.server.providers) options["youtube"] = R.string.youtube
-            if ("nico" in browser.session.server.providers) options["nico"] = R.string.nico
-            Choices(options, provider) {
-                provider = it
-                search()
-            }
-        }
+        LayoutPicker()
         val term = query
-        val source = provider
         if (term.isBlank()) {
             val history = browser.activity
             if (history.searches.isEmpty() || !browser.preferences.suggestions)
@@ -164,13 +163,7 @@ fun SearchScreen() {
                 }
             }
         } else {
-            val content = pager(Triple(term, source, browser.catalogVersion)) { api.search(term, source, it) }
-            key(term, source) {
-                VideoGrid(content, Modifier.weight(1f).fillMaxWidth(), compact = true, empty = {
-                    EmptyState(Icons.Outlined.SearchOff, stringResource(R.string.no_results),
-                        stringResource(R.string.no_results_tip))
-                })
-            }
+            SearchResults(term, submission)
         }
     }
 }
@@ -185,12 +178,13 @@ fun CollectionScreen(collection: Collection) {
         Collection.SAVED -> browser.activity.saved
     }
     val previews = if (collection == Collection.SAVED) browser.activity.previews else emptyMap()
-    val list = pager(Triple(ids, previews, browser.catalogVersion)) { api.resolve(ids, it, previews) }
     Column {
         Header(stringResource(collection.label), back = true)
-        VideoGrid(list, Modifier.weight(1f).fillMaxWidth(), compact = true, empty = {
+        FilteredLibrary(Triple(ids, previews, browser.catalogVersion), compact = true, empty = {
             EmptyState(collection.icon, stringResource(collection.label), stringResource(collection.hint))
-        })
+        }) { offset, filter ->
+            matchingPage(offset, filter) { api.resolve(ids, it, previews) }
+        }
     }
 }
 
@@ -230,7 +224,7 @@ fun ChannelsScreen() {
             Text("Subscription uploads")
         }
         Choices(linkedMapOf(false to R.string.all, true to R.string.subscriptions), subscribed) { subscribed = it }
-        PullToRefreshBox(content.refreshing, content::refresh, Modifier.fillMaxSize()) {
+        PullToRefreshBox(content.refreshing, { browser.refreshBrowsing(); content.refresh() }, Modifier.fillMaxSize()) {
             key(subscribed) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
                     items(content.items.distinctBy { it.id ?: it.name }, key = { it.id ?: it.name }) { channel ->
@@ -278,16 +272,17 @@ fun ChannelDetails(channel: Channel) {
 fun SubscribeButton(id: String, compact: Boolean = false) {
     val browser = LocalBrowser.current
     val activity = browser.activity
-    val selected = id in activity.subscriptions
-    val enabled = id in browser.alerts.bells
+    val page = activity.aliases.channel(id)
+    val selected = page in activity.subscriptions
+    val enabled = page in browser.alerts.bells
     val action = {
         if (selected && browser.viewer.fullSession && enabled) browser.attempt {
-            browser.alerts.toggle(id, false)
-            if (id in activity.subscriptions) activity.toggleSubscription(id)
-        } else activity.toggleSubscription(id)
+            browser.alerts.toggle(page, false)
+            if (page in activity.subscriptions) activity.toggleSubscription(page)
+        } else activity.toggleSubscription(page)
     }
     if ((selected || enabled) && browser.viewer.fullSession) {
-        IconButton({ browser.attempt { browser.alerts.toggle(id, !enabled) } }) {
+        IconButton({ browser.attempt { browser.alerts.toggle(page, !enabled) } }) {
             Icon(if (enabled) Icons.Rounded.NotificationsActive else Icons.Outlined.NotificationsNone,
                 if (enabled) "Turn off upload alerts" else "Turn on upload alerts")
         }

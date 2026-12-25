@@ -3,9 +3,16 @@
 ## Find and watch videos
 
 **Home** ranks videos using your account preferences, watch history,
-likes and subscriptions. Tap a topic to narrow the feed. Tap it again to
-clear the filter. **On server** shows videos ready to play. Pull down to
-refresh. App tokens open the basic catalog.
+likes and subscriptions. Tap a topic to narrow the feed or tap it again
+to clear it. Combine a topic with **Unwatched** to hide videos in your
+history. **Ranked** includes your personalized blocks. Choose **Upload
+date** or **Views** for one list, newest or most viewed first. App tokens
+open the basic catalog.
+
+**Home → On server** and **You → Downloads** show videos ready to play.
+Switch between **All**, **Videos** and **Shorts** here, in subscription
+uploads, History, Watch later and Liked videos. **Server downloads** shows
+the progress of download requests.
 
 Choose **You → Settings → Recommendations** to customize Home blocks,
 change ranking weights or reduce repeated channels and tags with
@@ -15,16 +22,36 @@ ignores scores and diversity. Use **Not interested** in a video menu to
 hide a suggestion. **Restore hidden suggestions** removes your personal
 exclusions.
 
+Turn off **Infinite scroll** to use **Load more** in feeds, search and
+Watch recommendations. **Retry** resumes a failed page. **End of list**
+appears after the last page. Pull down on a feed to refresh the list and
+pick up preferences changed on another device.
+
 Open **Channels → Subscription uploads** for recent videos from creators
 you follow. The bell beside a subscription enables upload alerts on the
 server. Open the bell on Home or Channels to see recent uploads and mark
 alerts read. The app checks for new alerts while visible. Alerts,
 recommendation controls and sync require a password session.
 
-**Search** starts in your library. Select **YouTube** or **Nico** for
-remote results if your server and account allow it. You can also paste a
-video link from your instance, YouTube or Nico. The app looks up the video
-ID on your server. A missing video still needs a separate download request.
+## Search
+
+**Local** searches your library. If your account allows remote search,
+select **YouTube** or **Nico** to see that provider’s results. Each source
+keeps its results while you switch. Paste a video or channel link from
+your instance, YouTube or Nico to open it directly on your server.
+A missing video still needs a separate download request.
+
+With a password session, use **Layout** in Search or **You → Settings →
+Search**. Your choice applies across clients.
+
+- **Side-by-side** shows Local and the selected provider together. The
+  sections stack on narrow screens.
+- **Sequential** puts Local above the provider. Tap a heading to collapse
+  or expand its section.
+- **All tabbed** starts on Local and waits for you to choose a provider
+  before sending it a query.
+
+## Watch a video
 
 Tap a video to start playback. Tap the player for playback controls and
 fullscreen. Scroll the row below the channel to change quality or
@@ -112,7 +139,28 @@ For YouTube channels and Nico users, **Playlists → Get playlists** checks
 the creator’s public lists. **Import playlist** saves the entries on
 your server. **View playlist** opens an imported list.
 
+## Report duplicates
+
+With a password session, open the video or channel menu and choose
+**Report as duplicate**. You can also report from Watch. Search for the
+other saved video or channel by name, ID or link. Check both entries and
+choose **Send report**. An admin reviews the pair. If it was already
+reported, the app tells you.
+
+After a merge, old video links open the kept upload. Use **Compare
+uploads** to switch between the original titles, channels, descriptions,
+tags and counts. Playback and comments stay on the kept upload.
+
+Merged channels show a combined list with source labels or separate
+source tabs. An old link opens its matching tab. Subscriptions and the
+notification bell apply to the merged channel.
+
 ## Download to the server
+
+In **You → Settings → Recommendations → Video availability indicators**,
+choose **Undownloaded only**, **Downloaded only**, **Both** or **Disabled**,
+then **Save**. This changes which badges appear on thumbnails. The queue
+continues to track every job.
 
 When thumbnail indicators are visible, a cloud means a video needs
 downloading. A clock means queued, a down arrow means downloading,

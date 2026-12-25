@@ -71,6 +71,7 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
                 items(Collection.entries) { collection ->
                     Option(collection.label, collection.icon) { browser.open("collection/${collection.name}") }
                 }
+                item { Option(R.string.queue, Icons.Outlined.DownloadDone) { browser.open("downloaded") } }
                 if (viewer.canDownload) item {
                     Option(R.string.queue_title, Icons.Outlined.FileDownload) { browser.open("downloads") }
                 }
@@ -157,7 +158,7 @@ fun DownloadsScreen() {
                         },
                     )
                 }
-                item { PageEnd(content) { EmptyState(Icons.Outlined.FileDownload, stringResource(R.string.queue_empty)) } }
+                item { PageEnd(content, feed = false) { EmptyState(Icons.Outlined.FileDownload, stringResource(R.string.queue_empty)) } }
             }
         }
     }

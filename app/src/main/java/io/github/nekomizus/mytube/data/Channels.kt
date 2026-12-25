@@ -62,13 +62,17 @@ internal fun sortedUploads(items: List<Video>): Map<UploadSort, List<Video>> {
     )
 }
 
-internal suspend fun Api.uploads(profile: Channel, viewer: Viewer): List<Video> = withContext(Dispatchers.Default) {
+internal data class ChannelUploads(val videos: List<Video>, val source: String?, val aliases: Aliases)
+
+internal suspend fun Api.channelUploads(profile: Channel, viewer: Viewer, requested: String): ChannelUploads =
+    withContext(Dispatchers.Default) {
     val id = requireNotNull(profile.id)
     // Home also contains unrelated library cards. Keep only the original source IDs
     // of this page, including the secondary sources of a merged channel.
     if (viewer.fullSession) {
         try {
-            val rows = http.request(instance.api("home").query("channel" to id)).data.getJSONArray("videos")
+            val home = http.request(instance.api("home").query("channel" to requested)).data
+            val rows = home.getJSONArray("videos")
             val sources = profile.origins.mapNotNull { it.id }.toSet() + id
             val uploads = buildList {
                 for (i in 0 until rows.length()) {
@@ -76,11 +80,12 @@ internal suspend fun Api.uploads(profile: Channel, viewer: Viewer): List<Video> 
                     if (row.text("channel_id") in sources) add(instance.card(row))
                 }
             }
-            return@withContext distinctMedia(uploads)
+            return@withContext ChannelUploads(distinctMedia(uploads), home.text("source"), home.aliases())
         } catch (e: ApiError) {
             // An older server or a snapshot larger than the client's response cap.
             if (e.status !in listOf(0, 404, 413)) throw e
         }
     }
-    distinctMedia(allVideos { channelVideos(id, it) })
+    val sources = profile.origins.mapNotNull { it.id }.associateWith { id }
+    ChannelUploads(distinctMedia(allVideos { channelVideos(id, it) }), requested, Aliases(channels = sources))
 }

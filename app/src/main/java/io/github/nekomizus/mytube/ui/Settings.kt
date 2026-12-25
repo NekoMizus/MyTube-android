@@ -104,7 +104,7 @@ private fun Sessions() {
                 })
         }
     }
-    PageEnd(sessions)
+    PageEnd(sessions, feed = false)
 }
 
 @Composable
@@ -112,6 +112,9 @@ fun SettingsScreen(signOut: (Boolean) -> Unit) {
     val browser = LocalBrowser.current
     val prefs = browser.preferences
     val store = browser.activity
+    LaunchedEffect(browser) {
+        if (store.available && browser.viewer.canSearch) optional { browser.discovery.refreshLayout() }
+    }
     Column {
         Header(stringResource(R.string.settings), back = true, search = false)
         LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
@@ -168,6 +171,7 @@ fun SettingsScreen(signOut: (Boolean) -> Unit) {
                     ConfirmButton(R.string.clear_history, if (store.connected) R.string.clear_remote else R.string.clear_history_prompt,
                         store::clearHistory)
                     Heading("Search")
+                    LayoutPicker()
                     Toggle("Show recent searches", prefs.suggestions) { prefs.suggestions = it }
                     Toggle("Pause search history", store.searchPaused, store::pauseSearch)
                     ConfirmButton(R.string.clear_search_history, R.string.clear_search_prompt, store::clearSearch)
@@ -191,11 +195,10 @@ private fun Rule(row: JSONObject, pending: JSONObject?, change: (JSONObject) -> 
         if (modes != null) data.put("mode", selected)
         change(data)
     }
-    if (!row.optBoolean("enabled") || min == max && modes == null) {
+    if (!row.optBoolean("enabled") || min == max) {
         ListItem(headlineContent = { Text(label) }, supportingContent = { Text("Set by your administrator") })
-        return
-    }
-    if (min == 0.0 && max == 1.0 && step == 1.0) {
+        if (!row.optBoolean("enabled")) return
+    } else if (min == 0.0 && max == 1.0 && step == 1.0) {
         Toggle(label, value == 1.0) { update(if (it) 1.0 else 0.0) }
     } else {
         ListItem(headlineContent = { Text(label) }, supportingContent = { Text(row.optString("description")) })
@@ -231,21 +234,26 @@ private fun Rule(row: JSONObject, pending: JSONObject?, change: (JSONObject) -> 
 fun RecommendationSettings() {
     val browser = LocalBrowser.current
     val api = browser.api
-    val url = api.instance.api("me", "recommendations")
-    val list = pager(Unit, "rules") { Page(listOf(api.http.request(url).data)) }
+    val list = pager(Unit, "rules") { Page(listOf(browser.discovery.recommendations())) }
+    var saved by remember { mutableStateOf<JSONObject?>(null) }
+    val data = saved ?: list.items.firstOrNull()
+    var availability by remember { mutableStateOf<String?>(null) }
     val edits = remember { mutableStateMapOf<String, JSONObject>() }
     var saving by remember { mutableStateOf(false) }
+    val patch = data?.let { recommendationPatch(it, edits, availability) } ?: JSONObject()
     Column {
         Header("Recommendations", back = true, search = false) {
-            TextButton(enabled = !saving && edits.isNotEmpty(), onClick = {
+            TextButton(enabled = !saving && patch.length() > 0, onClick = {
                 saving = true
                 val changes = edits.toMap()
+                val display = availability
                 browser.attempt {
                     try {
-                        api.http.request(url, "PATCH", JSONObject().put("rules", JSONObject(changes)))
-                        browser.catalogVersion++
+                        saved = browser.discovery.recommendations(patch)
+                        if (patch.optJSONObject("rules")?.keys()?.asSequence()?.any { it != "infinite_scroll" } == true)
+                            browser.catalogVersion++
+                        if (availability == display) availability = null
                         changes.forEach { (key, sent) -> if (edits[key] === sent) edits.remove(key) }
-                        list.refresh()
                         browser.message("Preferences saved")
                     } finally { saving = false }
                 }
@@ -262,7 +270,14 @@ fun RecommendationSettings() {
                     }
                 }
             }
-            val data = list.items.firstOrNull()
+            if (data != null) item {
+                Heading(stringResource(R.string.availability))
+                val labels = listOf(R.string.undownloaded_only, R.string.downloaded_only, R.string.both, R.string.disabled)
+                val options = availabilityModes.zip(labels).toMap()
+                Choices(options, availability ?: data.getJSONObject("display").getString("availability")) {
+                    availability = it
+                }
+            }
             if (data != null) for ((group, title) in listOf("blocks" to "Home blocks",
                     "options" to "Ranking and diversity", "basic" to "Recommendation weights")) {
                 item { Heading(title) }
@@ -270,7 +285,7 @@ fun RecommendationSettings() {
                     Rule(data.getJSONObject("rules").getJSONObject(key), edits[key]) { edits[key] = it }
                 }
             }
-            item { PageEnd(list) }
+            item { PageEnd(list, feed = false) }
         }
     }
 }
