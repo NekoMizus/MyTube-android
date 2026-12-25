@@ -34,7 +34,6 @@
     <string name="set_storage">Set storage</string>
     <string name="storage_hint">Choose where the server stores the selected videos (%1$d). Existing files will move.</string>
     <string name="default_storage">Default library</string>
-    <string name="storage_queued">Storage change queued in Server downloads</string>
     <string name="playlist_queue">Playlist queue</string>
     <string name="queue_position">%1$d of %2$d</string>
     <string name="previous_entry">Previous in playlist</string>

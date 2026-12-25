@@ -68,6 +68,7 @@ internal fun DownloadedScreen(header: Boolean = true) {
     val browser = LocalBrowser.current
     Column {
         if (header) Header(stringResource(R.string.queue), back = true)
+        if (browser.viewer.canSetStorage) SettingsLink(Section.UNLABELED)
         FilteredLibrary(browser.catalogVersion, empty = {
             EmptyState(Icons.Outlined.DownloadDone, stringResource(R.string.no_videos))
         }) { offset, filter -> browser.api.videos(offset, Filter.DOWNLOADED, filter.short) }

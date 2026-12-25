@@ -60,8 +60,9 @@ Create the first administrator locally on the server. Existing users can
 sign in with a username and password. **Create account** appears if the
 server accepts new users. You may need an invitation or admin approval.
 
-For limited access, create an app token in **Settings → API access** on the
-website. Choose **Use app token** on the phone and paste the `mt_` token.
+For limited access, [create an app token](administration.md#app-tokens)
+from a password session or use **Settings → API access** on the website.
+Choose **Use app token** on the phone and paste the `mt_` token.
 Your permissions determine which actions appear. Ask the administrator
 for **Watch videos** access if you cannot open the library.
 
@@ -71,4 +72,4 @@ fields or tap its **×** to forget it. Each switch requires a fresh sign-in.
 
 Signing out removes the saved login and asks the server to revoke a password
 session. If the server is unreachable, review your sessions on the website.
-App tokens stay valid until they expire or you revoke them on the website.
+App tokens stay valid until they expire or you revoke them.

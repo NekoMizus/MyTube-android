@@ -8,11 +8,13 @@ import io.github.nekomizus.mytube.data.ApiError
 import io.github.nekomizus.mytube.data.Instance
 import io.github.nekomizus.mytube.data.Login
 import io.github.nekomizus.mytube.data.Server
+import io.github.nekomizus.mytube.data.SettingsAccess
 import io.github.nekomizus.mytube.data.SessionStore
 import io.github.nekomizus.mytube.data.Viewer
 import io.github.nekomizus.mytube.ui.message
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -27,8 +29,20 @@ sealed interface SessionState {
     data class SignIn(val server: Server, val notice: String? = null, val busy: Boolean = false) : SessionState
     data class Disconnected(val address: String, val error: String) : SessionState
     class Online(val server: Server, val viewer: Viewer, val api: Api, val notice: String?,
-                 scope: kotlinx.coroutines.CoroutineScope) : SessionState {
-        internal val downloads = ServerDownloads(server, viewer, api, scope)
+                 private val scope: kotlinx.coroutines.CoroutineScope,
+                 changed: (Viewer) -> Unit, private val signedOut: () -> Unit) : SessionState {
+        internal val access = SettingsAccess(api, viewer, changed)
+        // Sign-out returns directly to the same instance, without a new /info request.
+        internal var signup = server.signup
+        internal val signInServer get() = server.copy(signup = signup)
+
+        // A successful PUT invalidates this login even if its form was just rotated away.
+        suspend fun changePassword(current: String, password: String, confirm: String) = scope.async {
+            access.password(current, password, confirm)
+            signedOut()
+        }.await()
+
+        internal val downloads = ServerDownloads(server, viewer, api, scope, access)
         val sleep = io.github.nekomizus.mytube.player.SleepTimer()
     }
 }
@@ -142,11 +156,8 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
         val api = Api(server.instance, candidate.token) {
             viewModelScope.launch {
                 // A late response from an old server cannot log out the new account.
-                if (login !== candidate || mutable.value !is SessionState.Online) return@launch
-                (mutable.value as SessionState.Online).downloads.close()
-                mutable.value = SessionState.Starting
-                forget()
-                mutable.value = SessionState.SignIn(server, app.getString(R.string.error_expired))
+                if (login === candidate) endSession(apiOwner = mutable.value as? SessionState.Online,
+                    message = R.string.error_expired)
             }
         }
         val viewer = api.me()
@@ -165,7 +176,31 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
             restored -> app.getString(R.string.account_restored)
             else -> null
         }
-        mutable.value = SessionState.Online(server, viewer, api, notice, viewModelScope)
+        online(server, viewer, api, notice)
+    }
+
+    private fun online(server: Server, viewer: Viewer, api: Api, notice: String?) {
+        lateinit var owner: SessionState.Online
+        owner = SessionState.Online(server, viewer, api, notice, viewModelScope, changed = { current ->
+            if (mutable.value === owner) {
+                if (current.id != viewer.id || current.fullSession != viewer.fullSession) endSession(owner, R.string.error_expired)
+                else {
+                    owner.downloads.close()
+                    online(owner.signInServer, current, api, app.getString(R.string.access_changed))
+                }
+            }
+        }, signedOut = { endSession(owner, R.string.password_changed) })
+        mutable.value = owner
+    }
+
+    private fun endSession(apiOwner: SessionState.Online?, message: Int) {
+        if (apiOwner == null || mutable.value !== apiOwner) return
+        apiOwner.downloads.close()
+        mutable.value = SessionState.Starting
+        viewModelScope.launch {
+            forget()
+            mutable.value = SessionState.SignIn(apiOwner.signInServer, app.getString(message))
+        }
     }
 
     private suspend fun forget() {
@@ -196,7 +231,7 @@ class SessionModel(private val app: Application) : AndroidViewModel(app) {
             val notice = if (revoked) null else app.getString(R.string.error_logout)
             mutable.value = if (changeInstance || previous !is SessionState.Online) {
                 SessionState.Setup(saved.instance.address, notice, recent = store.recent)
-            } else SessionState.SignIn(previous.server, notice)
+            } else SessionState.SignIn(previous.signInServer, notice)
         }
     }
 }

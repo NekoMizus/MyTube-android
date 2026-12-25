@@ -148,13 +148,19 @@ class PlaylistTest {
         api.copyVideos("target", selected)
         assertEquals("""["a","a"]""", JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("video_ids").toString())
         val admin = viewer.copy(admin = true)
-        assertTrue(runCatching { api.storageOptions(viewer, selected) }.isFailure)
-        assertTrue(runCatching { api.assignStorage(admin.copy(scopes = admin.scopes - "session"), selected, 1) }.isFailure)
+        val selection = StorageTarget("selection", ids = selected)
+        fun access(user: Viewer) = SettingsAccess(api, user) {}
+        assertTrue(runCatching { selection.options(access(viewer)) }.isFailure)
+        assertTrue(runCatching { selection.assign(access(admin.copy(scopes = admin.scopes - "session")), 1) }.isFailure)
+        val me = """{"id":1,"username":"owner","admin":true,"scopes":["library:read","downloads:write","playlists:write","session"]}"""
+        reply(me)
         reply("""{"total":1,"current":0,"locations":[{"id":3,"label":"Archive"}]}""")
-        assertEquals("Archive", api.storageOptions(admin, selected).locations[3])
+        assertEquals("Archive", selection.options(access(admin)).locations[3])
+        reply(me)
         reply("""{"id":91}""", 202)
-        assertEquals(91L, api.assignStorage(admin, selected, 3).jobId)
+        assertEquals(91L, selection.assign(access(admin), 3).jobId)
         for (suffix in listOf("/options", "")) {
+            assertEquals("/tube/api/v1/me", server.takeRequest().path)
             val request = server.takeRequest()
             assertEquals("/tube/api/v1/admin/storage/selection$suffix", request.path)
             val data = JSONObject(request.body.readUtf8())

@@ -29,7 +29,7 @@ internal fun Toggle(label: String, value: Boolean, update: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Heading(text: String) {
+internal fun Heading(text: String) {
     HorizontalDivider()
     Text(text, Modifier.padding(16.dp, 12.dp), color = MaterialTheme.colorScheme.primary,
         style = MaterialTheme.typography.titleMedium)
@@ -87,7 +87,9 @@ private fun Sessions() {
     TextButton({ expanded = !expanded }, Modifier.padding(horizontal = 6.dp)) { Text("Signed-in devices") }
     if (!expanded) return
     val sessions = pager(Unit, "sessions") { offset ->
-        browser.api.http.request(browser.api.instance.api("me", "sessions").page(offset)).data.page { it }
+        browser.session.access.account {
+            http.request(instance.api("me", "sessions").page(offset)).data.page { it }
+        }
     }
     sessions.items.forEach { item ->
         key(item.getLong("id")) {
@@ -97,7 +99,9 @@ private fun Sessions() {
                     if (item.optBoolean("current")) Text("This phone")
                     else ConfirmButton(R.string.revoke_device, R.string.revoke_prompt) {
                         browser.attempt {
-                            browser.api.http.request(browser.api.instance.api("me", "sessions", item.getString("id")), "DELETE")
+                            browser.session.access.account {
+                                http.request(instance.api("me", "sessions", item.getLong("id").toString()), "DELETE")
+                            }
                             sessions.refresh()
                         }
                     }
@@ -113,6 +117,7 @@ fun SettingsScreen(signOut: (Boolean) -> Unit) {
     val prefs = browser.preferences
     val store = browser.activity
     LaunchedEffect(browser) {
+        optional { browser.session.access.verify() }
         if (store.available && browser.viewer.canSearch) optional { browser.discovery.refreshLayout() }
     }
     Column {
@@ -124,9 +129,13 @@ fun SettingsScreen(signOut: (Boolean) -> Unit) {
                     supportingContent = { Text(browser.api.instance.address) },
                     trailingContent = { ConfirmButton(R.string.sign_out, if (browser.viewer.fullSession)
                         R.string.logout_confirm else R.string.forget_token) { signOut(false) } })
-                if (browser.viewer.fullSession) Sessions()
-                else Text("Sign in with a password for sync, recommendations and alerts.", Modifier.padding(16.dp))
+                if (browser.viewer.fullSession) {
+                    Sessions()
+                    if (browser.viewer.canChangePassword) PasswordAction()
+                    else Text(stringResource(R.string.admin_locked), Modifier.padding(horizontal = 16.dp))
+                } else Text("Sign in with a password for sync, recommendations and alerts.", Modifier.padding(16.dp))
             }
+            managementLinks(browser.viewer)
             item {
                 Heading("Appearance")
                 Toggle("Use device theme", prefs.system) { prefs.system = it }

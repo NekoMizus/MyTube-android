@@ -67,7 +67,8 @@ class ClientFlowTest {
         }
 
         server.enqueue(MockResponse().setBody(info))
-        server.enqueue(MockResponse().setBody("""{"id":2,"username":"Reader","scopes":["library:read"]}"""))
+        val me = """{"id":1,"admin":true,"username":"Reader","scopes":["library:read"]}"""
+        server.enqueue(MockResponse().setBody(me))
         server.enqueue(MockResponse().setBody("""{"items":[{"id":"nv:sm9","title":"Read only",
             "channel":{"name":"Studio"},"downloaded":true}]}"""))
         enterAddress(server.port)
@@ -89,11 +90,19 @@ class ClientFlowTest {
         val store = SessionStore(compose.activity)
         assertEquals(secondAddress, store.load()?.instance?.address)
         compose.onNodeWithContentDescription("Downloads").assertDoesNotExist()
+        server.enqueue(MockResponse().setBody(me))
+        tap("You")
+        waitFor("Settings")
+        tap("Settings")
+        waitFor("Appearance")
+        for (entry in listOf("App tokens", "Change password", "Server administration", "Download queue"))
+            compose.onNodeWithText(entry).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
         changeInstance()
         compose.onNodeWithText("This removes the token", substring = true).assertExists()
         confirmSignOut()
         assertNull(store.load())
-        assertEquals(3, server.requestCount)
+        assertEquals(4, server.requestCount)
         assertEquals(listOf(secondAddress, firstAddress), store.recent.take(2))
 
         compose.onNodeWithContentDescription("Recent instances").performClick()
@@ -210,6 +219,7 @@ class ClientFlowTest {
                         """{"entry_ids":[31,32]}"""
                     }
                     "admin/storage/selection/options" -> """{"total":1,"current":0,"locations":[{"id":3,"label":"Archive"}]}"""
+                    "jobs/17" -> """{"id":17,"kind":"storage","state":"done","result":{"processed":1}}"""
                     "admin/storage/selection" -> {
                         storage.add(JSONObject(request.body.readUtf8()).getJSONArray("video_ids").toString())
                         """{"id":17}"""
@@ -276,6 +286,8 @@ class ClientFlowTest {
         choose("Set storage")
         choose("Archive")
         tap("Set storage")
+        waitFor("Storage updated for 1 video.")
+        choose("Complete")
         choose("Play all")
         assertEquals("""["$media"]""", storage.single())
         waitFor("1 of 2")
@@ -650,5 +662,149 @@ class ClientFlowTest {
         icon("Back")
         changeInstance()
         confirmSignOut()
+    }
+private fun signInForSettings() {
+        enterAddress(server.port)
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("member")
+        fields[1].performTextReplacement("test password")
+        fields[1].performImeAction()
+        waitFor("You")
+        tap("You")
+        waitFor("Settings")
+        tap("Settings")
+        waitFor("App tokens")
+    }
+
+    private fun dialogTap(label: String) = compose.onNode(
+        hasText(label) and hasClickAction() and hasAnyAncestor(isDialog())
+    ).performClick()
+
+    @Test fun memberSeesTokenOnceAndPasswordChangeClearsTheSavedSession() {
+        var issued = false
+        var revokedToken = false
+        var changed = false
+        val secret = "mt_" + "z".repeat(43)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath.substringAfter("/api/v1/")
+                val response = MockResponse()
+                return response.setBody(when (path) {
+                    "info" -> """{"server":"MyTube","version":"1.5","api_version":"v1","providers":[],"signup":"closed"}"""
+                    "auth/login" -> """{"token":"$token"}"""
+                    "me" -> """{"id":2,"username":"member","scopes":["library:read","session"]}"""
+                    "videos" -> """{"items":[]}"""
+                    "me/tokens" -> if (request.method == "POST") {
+                        issued = true
+                        """{"token":"$secret"}"""
+                    } else {
+                        val item = if (issued && !revokedToken) """{"id":9,"name":"Tablet","scopes":["library:read"]}""" else ""
+                        """{"items":[$item],"labels":{"library:read":"Library"},"available":["library:read"]}"""
+                    }
+                    "me/tokens/9" -> {
+                        revokedToken = request.method == "DELETE"
+                        return response.setResponseCode(204)
+                    }
+                    "me/password" -> {
+                        changed = request.method == "PUT"
+                        return response.setResponseCode(204)
+                    }
+                    else -> return response.setResponseCode(404)
+                })
+            }
+        }
+        signInForSettings()
+        compose.onNodeWithText("Server administration").assertDoesNotExist()
+        tap("App tokens")
+        waitFor("Create token")
+        tap("Create token")
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("Tablet")
+        dialogTap("Create token")
+        waitFor(secret)
+        compose.activityRule.scenario.recreate()
+        waitFor("Tablet")
+        compose.onNodeWithText(secret).assertDoesNotExist()
+        tap("Tablet")
+        dialogTap("Revoke")
+        waitFor("Nothing to show")
+        assertTrue(revokedToken)
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Change password")
+        tap("Change password")
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("test password")
+        fields[1].performTextReplacement("replacement password")
+        fields[2].performTextReplacement("replacement password")
+        dialogTap("Change password")
+        waitFor("Password changed. Sign in again with your new password.")
+        assertTrue(changed)
+        assertNull(SessionStore(compose.activity).load())
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Connect to MyTube")
+    }
+
+    @Test fun permissionChangeWhileEditingStopsTheWriteAndRemovesAdminControls() {
+        val writes = CopyOnWriteArrayList<String>()
+        val admin = java.util.concurrent.atomic.AtomicBoolean(true)
+        val signup = java.util.concurrent.atomic.AtomicReference("closed")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath.substringAfter("/api/v1/")
+                if (path.startsWith("admin/") && request.method != "GET") writes.add(path)
+                val response = MockResponse()
+                return response.setBody(when (path) {
+                    "info" -> """{"server":"MyTube","version":"1.5","api_version":"v1","providers":[],"signup":"closed"}"""
+                    "auth/login" -> """{"token":"$token"}"""
+                    "me" -> """{"id":1,"username":"owner","admin":${admin.get()},"scopes":["library:read","session"]}"""
+                    "videos" -> """{"items":[]}"""
+                    "admin/invites" -> """{"items":[]}"""
+                    "admin/signups" -> {
+                        if (request.method == "PUT") {
+                            val data = JSONObject(request.body.readUtf8())
+                            if (data.getInt("default_category") != 1) return response.setResponseCode(400)
+                            signup.set(data.getString("signup"))
+                            return response.setResponseCode(204)
+                        }
+                        """{"signup":"${signup.get()}","default_category":1,"modes":{
+                            "closed":{"name":"Closed","description":"Only administrators can add users."},
+                            "invite":{"name":"Invite only","description":"Invite members."}}}"""
+                    }
+                    "admin/categories" -> """{"items":[{"id":1,"name":"Members"}]}"""
+                    "auth/logout" -> return response.setResponseCode(204)
+                    else -> return response.setResponseCode(404)
+                })
+            }
+        }
+        signInForSettings()
+        compose.onNodeWithText("Change password").assertDoesNotExist()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Signups"))
+        tap("Signups")
+        waitFor("Closed")
+        tap("Closed")
+        dialogTap("Signup mode")
+        tap("Invite only")
+        dialogTap("Save")
+        waitFor("Invitations")
+        assertEquals("invite", signup.get())
+        tap("Invitations")
+        waitFor("Create invitation")
+        tap("Create invitation")
+        admin.set(false)
+        dialogTap("Create code")
+        waitFor("Your permissions changed. Settings and library access have been refreshed.")
+        assertEquals(listOf("admin/signups"), writes)
+        tap("You")
+        waitFor("Settings")
+        tap("Settings")
+        waitFor("App tokens")
+        compose.onNodeWithText("Server administration").assertDoesNotExist()
+        tap("Sign out")
+        dialogTap("Sign out")
+        waitFor("Create account")
+        compose.onNodeWithText("Create account").performScrollTo().performClick()
+        waitFor("Invite code")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Connect to MyTube")
     }
 }

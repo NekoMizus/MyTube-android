@@ -2,7 +2,6 @@ package io.github.nekomizus.mytube.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -10,11 +9,9 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.nekomizus.mytube.R
@@ -58,7 +55,9 @@ internal fun PlaylistMenu(list: Playlist) {
     val local = browser.viewer.canEditPlaylists && list.source == "local" && list.editable
     val refreshes = listOf("metadata", "videos").map { DownloadRequest("playlist", list.id, it) }
         .filter { list.source != "local" && browser.canSubmit(it) }
-    if (!local && refreshes.isEmpty()) return
+    if (!local && refreshes.isEmpty() && !browser.viewer.canSetStorage) return
+    var storage by remember { mutableStateOf(false) }
+    if (storage) StorageDialog(StorageTarget("playlist", list.id)) { storage = false }
     var expanded by remember { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
@@ -66,6 +65,8 @@ internal fun PlaylistMenu(list: Playlist) {
     Box {
         ActionIcon(Icons.Rounded.MoreVert, R.string.playlist_actions) { expanded = true }
         DropdownMenu(expanded, { expanded = false }) {
+            if (browser.viewer.canSetStorage) DropdownMenuItem(text = { Text(stringResource(R.string.set_storage)) },
+                onClick = { expanded = false; storage = true })
             if (local) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.edit_playlist)) },
                     onClick = { expanded = false; editing = true })
@@ -214,76 +215,6 @@ internal fun PlaylistSelection(model: BatchModel, load: suspend () -> List<Video
             dismissButton = { TextButton(::dismiss) { Text(stringResource(R.string.cancel)) } },
         )
         operation == Selection.COPY -> PlaylistDialog(null, selected, model::exit, ::dismiss)
-        operation == Selection.STORAGE -> StorageDialog(selected, model::exit, ::dismiss)
+        operation == Selection.STORAGE -> StorageDialog(StorageTarget("selection", ids = selected), model::exit, ::dismiss)
     }
-}
-
-@Composable
-private fun StorageDialog(ids: List<String>, complete: () -> Unit, dismiss: () -> Unit) {
-    val browser = LocalBrowser.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var options by remember { mutableStateOf<StorageOptions?>(null) }
-    var location by rememberSaveable { mutableStateOf<Long?>(null) }
-    var error by remember { mutableStateOf<Throwable?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(retry) {
-        error = null
-        try {
-            options = browser.api.storageOptions(browser.viewer, ids)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = e
-        }
-    }
-    AlertDialog(
-        onDismissRequest = { if (!working) dismiss() },
-        title = { Text(stringResource(R.string.set_storage)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (options == null && error == null || working) LinearProgressIndicator(Modifier.fillMaxWidth())
-                error?.let { Notice(context.message(it)) }
-                options?.let { choices ->
-                    Text(stringResource(R.string.storage_hint, choices.total))
-                    val destinations = mapOf(0L to stringResource(R.string.default_storage)) + choices.locations
-                    destinations.forEach { (id, label) ->
-                        val active = id == (location ?: choices.current)
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(active, enabled = !working,
-                            role = Role.RadioButton, onClick = { location = id }), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(active, null)
-                            Text(label, Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            val target = location
-            val choices = options
-            if (choices == null && error != null) TextButton({ retry++ }) { Text(stringResource(R.string.retry)) }
-            if (choices != null) TextButton({
-                working = true
-                error = null
-                scope.launch {
-                    try {
-                        browser.api.assignStorage(browser.viewer, ids, requireNotNull(target))
-                        browser.downloads.queueVersion++
-                        browser.message(context.getString(R.string.storage_queued))
-                        complete()
-                        dismiss()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = e
-                    } finally {
-                        working = false
-                    }
-                }
-            }, enabled = !working && choices.total > 0 && target != choices.current &&
-                (target == 0L || target in choices.locations)) { Text(stringResource(R.string.set_storage)) }
-        },
-        dismissButton = { TextButton(dismiss, enabled = !working) { Text(stringResource(R.string.cancel)) } },
-    )
 }

@@ -237,6 +237,9 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                     composable("downloads") { DownloadsScreen() }
                     composable("collection/{name}") { CollectionScreen(Collection.valueOf(it.arguments!!.getString("name")!!)) }
                     composable("settings") { SettingsScreen(signOut) }
+                    Section.entries.forEach { section ->
+                        composable("settings/${section.name}") { ManagementScreen(section) }
+                    }
                     composable("preferences") { RecommendationSettings() }
                     composable("inbox") { InboxScreen() }
                     composable("uploads") { UploadsScreen() }
@@ -265,6 +268,7 @@ fun LibraryApp(session: SessionState.Online, signOut: (Boolean) -> Unit) {
                 }
             }
             DownloadProgress()
+            StorageProgress()
             if (covered) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
                 SnackbarHost(snack)
             }

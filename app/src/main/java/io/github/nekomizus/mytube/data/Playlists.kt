@@ -153,21 +153,3 @@ internal suspend fun Api.saveOrder(order: PlaylistOrder, everyone: Boolean, mode
     }
     http.request(instance.api("playlists", list.id, "order"), "PUT", body)
 }
-
-internal data class StorageOptions(val locations: Map<Long, String>, val current: Long?, val total: Int)
-
-internal suspend fun Api.storageOptions(viewer: Viewer, ids: List<String>): StorageOptions {
-    if (!viewer.canSetStorage) throw ApiError(403)
-    val body = JSONObject().put("video_ids", JSONArray(ids.distinct()))
-    val data = http.request(instance.api("admin", "storage", "selection", "options"), "POST", body).data
-    return StorageOptions(data.getJSONArray("locations").mapItems {
-        it.getLong("id") to it.getString("label")
-    }.toMap(), data.count("current"), data.getInt("total"))
-}
-
-internal suspend fun Api.assignStorage(viewer: Viewer, ids: List<String>, location: Long): Download {
-    if (!viewer.canSetStorage) throw ApiError(403)
-    val body = JSONObject().put("video_ids", JSONArray(ids.distinct())).put("id", location)
-    val reply = http.request(instance.api("admin", "storage", "selection"), "POST", body)
-    return Download(reply.data.getLong("id"), reply.retrySeconds)
-}

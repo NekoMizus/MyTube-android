@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Deselect
@@ -161,6 +162,15 @@ internal fun BatchActions(
                 Icon(Icons.Rounded.Download, stringResource(R.string.download_picks))
             }
             if (playlist) PlaylistSelection(model, load)
+            if (channel && viewer.canSetStorage) {
+                var storage by remember { mutableStateOf(false) }
+                IconButton({ storage = true }, enabled = model.selected.size in 1..10000) {
+                    Icon(Icons.Outlined.Storage, stringResource(R.string.set_storage))
+                }
+                if (storage) StorageDialog(StorageTarget("selection", ids = model.selected.toList()), model::exit) {
+                    storage = false
+                }
+            }
             if (tab != null) ActionIcon(Icons.Rounded.SelectAll, R.string.select_tab) {
                 model.selected += tab.map { it.id }
             }

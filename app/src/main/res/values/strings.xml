@@ -46,7 +46,7 @@
     <string name="auth_token">Use app token</string>
     <string name="auth_password">Use username and password</string>
     <string name="auth_token_title">App token</string>
-    <string name="auth_token_intro">Paste a token from Settings → API access on your MyTube website.</string>
+    <string name="auth_token_intro">Paste a token from You → Settings → App tokens or from API access on your MyTube website.</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
     <string name="confirm_password">Confirm password</string>
@@ -65,7 +65,7 @@
     <string name="password_confirm_error">The passwords don’t match.</string>
     <string name="change_confirm">Sign out of this instance and connect to another one?</string>
     <string name="logout_confirm">Sign out on this device?</string>
-    <string name="forget_token">This removes the token from this device. Revoke it on the MyTube website to disable it everywhere.</string>
+    <string name="forget_token">This removes the token from this device. Revoke it in App tokens from a password session to disable it everywhere.</string>
     <string name="home">Home</string>
     <string name="channels">Channels</string>
     <string name="playlists">Playlists</string>

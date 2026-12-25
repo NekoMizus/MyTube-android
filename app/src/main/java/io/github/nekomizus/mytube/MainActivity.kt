@@ -49,7 +49,9 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     val state by session.state.collectAsStateWithLifecycle()
                     when (val current = state) {
-                        is SessionState.Online -> LibraryApp(current, session::signOut)
+                        is SessionState.Online -> androidx.compose.runtime.key(current.viewer) {
+                            LibraryApp(current, session::signOut)
+                        }
                         else -> ConnectionScreen(state, session)
                     }
                 }

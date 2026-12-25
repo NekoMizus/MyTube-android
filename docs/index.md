@@ -8,6 +8,8 @@ You can use a direct API endpoint or a MyTube website that forwards API requests
   authentication and connection errors.
 - [Use the app](watching.md) explains the library, playback, playlists,
   downloads and data stored on your device.
+- [Accounts and administration](administration.md) covers credentials,
+  member access, server downloads and duplicate review.
 - [Development](development.md) describes the project, tests and builds.
 
 ```{toctree}
@@ -16,5 +18,6 @@ You can use a direct API endpoint or a MyTube website that forwards API requests
 
 connecting
 watching
+administration
 development
 ```

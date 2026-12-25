@@ -130,6 +130,8 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
     val saved = video.id in browser.activity.saved
     var expanded by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var storage by remember(video.id) { mutableStateOf(false) }
+    if (storage) StorageDialog(StorageTarget("video", video.id)) { storage = false }
     var reporting by remember { mutableStateOf(false) }
     var assets by remember { mutableStateOf(false) }
     val state = video.mediaState(browser.downloads.states)
@@ -165,6 +167,11 @@ private fun VideoMenu(video: Video, remove: (() -> Unit)?) {
                     onClick = { expanded = false; browser.channel(id) },
                 )
             }
+            if (browser.viewer.canSetStorage) DropdownMenuItem(
+                text = { Text(stringResource(R.string.set_storage)) },
+                leadingIcon = { Icon(Icons.Outlined.Storage, null) },
+                onClick = { expanded = false; storage = true },
+            )
             if (browser.activity.available) DropdownMenuItem(
                 text = { Text(stringResource(R.string.duplicate_action)) },
                 leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },

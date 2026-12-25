@@ -31,6 +31,7 @@ class Api(
     onExpired: () -> Unit = {},
 ) {
     internal val http = Http(token, onExpired)
+    internal val appToken = token?.startsWith("mt_", ignoreCase = true) == true
 
     private suspend fun get(url: HttpUrl) = http.request(url).data
     private suspend fun post(url: HttpUrl, data: JSONObject) = http.request(url, "POST", data)
@@ -57,7 +58,8 @@ class Api(
 
     suspend fun me(): Viewer {
         val data = get(instance.api("me"))
-        return Viewer(data.getLong("id"), data.getString("username"), data.strings("scopes").toSet(),
+        val scopes = data.strings("scopes").toSet()
+        return Viewer(data.getLong("id"), data.getString("username"), if (appToken) scopes - "session" else scopes,
             if (data.has("permissions")) data.strings("permissions").toSet() else null, data.optBoolean("admin"))
     }
 
@@ -160,7 +162,7 @@ class Api(
             val total = progress.count("total")
             listOfNotNull(progress.text("stage"), count?.let { if (total == null) "$it" else "$it / $total" })
                 .joinToString(" · ").ifBlank { null }
-        },
+        }, data.optJSONObject("result")?.count("processed"),
     )
 
     internal fun playlist(data: JSONObject) = Playlist(

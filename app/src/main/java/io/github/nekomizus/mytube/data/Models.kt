@@ -9,7 +9,9 @@ data class Viewer(val id: Long, val username: String, val scopes: Set<String>, v
     val canDownload get() = "downloads:write" in scopes && permissions?.contains("download") != false
     val canComment get() = "comments:read" in scopes && permissions?.contains("comments") != false
     val canEditPlaylists get() = canWatch && "playlists:write" in scopes
-    val canSetStorage get() = fullSession && admin && canWatch
+    val administrator get() = fullSession && admin
+    val canChangePassword get() = fullSession && !admin && id != 1L
+    val canSetStorage get() = administrator && canWatch
 }
 
 data class Page<T>(val items: List<T>, val next: Int? = null, val playlist: Playlist? = null)
@@ -80,6 +82,7 @@ data class Job(
     val action: String? = null,
     val language: String? = null,
     val progress: String? = null,
+    val processed: Long? = null,
 )
 data class Download(val jobId: Long?, val retrySeconds: Long, val resultId: String? = null)
 

@@ -212,6 +212,8 @@ private fun SortPicker(sort: UploadSort, choose: (UploadSort) -> Unit) {
 private fun ChannelMenu(active: List<Channel>, id: String) {
     val browser = LocalBrowser.current
     var reporting by rememberSaveable { mutableStateOf(false) }
+    var storage by remember { mutableStateOf(false) }
+    if (storage) StorageDialog(StorageTarget("channel", id)) { storage = false }
     if (reporting) DuplicateDialog(ReportKind.CHANNEL, id) { reporting = false }
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -221,6 +223,8 @@ private fun ChannelMenu(active: List<Channel>, id: String) {
                 ChannelAction(active, "metadata") { expanded = false }
                 ChannelAction(active, "videos") { expanded = false }
             }
+            if (browser.viewer.canSetStorage) DropdownMenuItem(
+                { Text(stringResource(R.string.set_storage)) }, { expanded = false; storage = true })
             if (browser.activity.available) DropdownMenuItem(
                 { Text(stringResource(R.string.duplicate_action)) }, { expanded = false; reporting = true })
 

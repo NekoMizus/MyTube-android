@@ -331,7 +331,7 @@ private fun SignInForm(state: SessionState.SignIn, model: SessionModel) {
 }
 
 @Composable
-private fun Input(
+internal fun Input(
     value: String, change: (String) -> Unit, label: Int, icon: ImageVector,
     kind: KeyboardType = KeyboardType.Text, placeholder: Int? = null, enabled: Boolean = true,
     error: Boolean = false, onDone: (() -> Unit)? = null,

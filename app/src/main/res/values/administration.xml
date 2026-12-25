@@ -1,0 +1,41 @@
+<resources>
+    <string name="admin_session">Administrator session</string>
+    <string name="admin_locked">The permanent administrator’s password and permissions are locked.</string>
+    <string name="access_changed">Your permissions changed. Settings and library access have been refreshed.</string>
+    <string name="password_changed">Password changed. Sign in again with your new password.</string>
+    <string name="change_password">Change password</string>
+    <string name="current_password">Current password</string>
+    <string name="new_password">New password</string>
+    <string name="password_warning">Changing your password signs you out on every device and revokes all app tokens. Sign in again with the new password.</string>
+    <string name="password_length">Use 12 to 128 characters.</string>
+    <string name="management">Server administration</string>
+    <string name="tokens_settings">App tokens</string>
+    <string name="visible_queue">Download queue</string>
+    <string name="members_settings">Users</string>
+    <string name="categories_settings">Categories</string>
+    <string name="signups_settings">Signups</string>
+    <string name="invites_settings">Invitations</string>
+    <string name="requests_settings">Signup requests</string>
+    <string name="provider_settings">Metadata reader</string>
+    <string name="downloader_settings">Downloader profiles</string>
+    <string name="storage_settings">Storage</string>
+    <string name="unlabeled_settings">Unlabeled downloads</string>
+    <string name="limits_settings">Download limits</string>
+    <string name="rates_settings">Queue rate limits</string>
+    <string name="review_settings">Duplicate reports</string>
+    <string name="settings_saved">Changes saved</string>
+    <string name="once_only">Copy this now and keep it private. You will not be able to see it again.</string>
+    <string name="new_token">New app token</string>
+    <string name="copy_secret">Copy</string>
+    <string name="secret_copied">Copied</string>
+    <string name="new_invite">New invitation code</string>
+    <string name="save_setting">Save</string>
+    <string name="settings_stale">This action is no longer available. Review the refreshed list and current signup mode.</string>
+    <string name="no_settings_entries">Nothing to show</string>
+    <string name="storage_progress">Storage job #%1$d</string>
+    <plurals name="storage_done">
+        <item quantity="one">Storage updated for %1$d video.</item>
+        <item quantity="other">Storage updated for %1$d videos.</item>
+    </plurals>
+    <string name="storage_partial">Some changes may already have taken effect. Check the affected files before trying again.</string>
+</resources>

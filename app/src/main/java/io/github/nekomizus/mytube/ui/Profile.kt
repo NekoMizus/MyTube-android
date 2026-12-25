@@ -55,7 +55,11 @@ fun ProfileScreen(signOut: (Boolean) -> Unit) {
                         Column {
                             Text(viewer.username, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(server.instance.address, style = MaterialTheme.typography.bodyMedium)
-                            val type = stringResource(if (viewer.fullSession) R.string.account_session else R.string.connected_token)
+                            val type = stringResource(when {
+                                viewer.administrator -> R.string.admin_session
+                                viewer.fullSession -> R.string.account_session
+                                else -> R.string.connected_token
+                            })
                             Text(stringResource(R.string.session_info, server.version, type),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
